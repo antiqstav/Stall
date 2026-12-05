@@ -5,6 +5,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 let client: SupabaseClient | null | undefined;
 
 /**
+ * Whether Stall sends verification emails and asks people to verify. Off until
+ * the Supabase project has custom SMTP: the built-in sender only reaches the
+ * project's own team. Sign-up never needs it either way. Set
+ * NEXT_PUBLIC_EMAIL_VERIFICATION=on to turn it back on. Accounts already
+ * verified keep their checkmark.
+ */
+export const EMAIL_VERIFICATION = process.env.NEXT_PUBLIC_EMAIL_VERIFICATION === "on";
+
+/**
  * Browser Supabase client (session kept in cookies so the server can read it).
  * Returns null when Supabase isn't configured (demo mode).
  */

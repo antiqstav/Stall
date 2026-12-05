@@ -6,7 +6,7 @@ import type { BathroomSummary, ReviewDTO } from "@/domain/types";
 import { LIMITS } from "@/domain/constants";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
-import { authMessage, sendVerifyLink } from "@/lib/supabaseBrowser";
+import { authMessage, EMAIL_VERIFICATION, sendVerifyLink } from "@/lib/supabaseBrowser";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Dialog } from "@/ui/Dialog";
@@ -96,7 +96,7 @@ export function ProfilePage() {
         </div>
       </div>
       {loadError && <Notice tone="danger" className="mt-4">{loadError}</Notice>}
-      {!user.isDemo && !user.emailVerified && user.email && <VerifyEmail email={user.email} />}
+      {EMAIL_VERIFICATION && !user.isDemo && !user.emailVerified && user.email && <VerifyEmail email={user.email} />}
 
       {c && (
         <dl className="mt-5 grid grid-cols-3 sm:grid-cols-5 gap-2">
@@ -193,7 +193,7 @@ export function ProfilePage() {
                 <VerifiedMark size={15} /> Verified
               </span>
             ) : (
-              !user.isDemo && <span className="text-ink-3">· not verified yet</span>
+              EMAIL_VERIFICATION && !user.isDemo && <span className="text-ink-3">· not verified yet</span>
             )}
           </p>
         )}
