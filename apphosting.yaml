@@ -1,0 +1,42 @@
+# Firebase App Hosting config. See README → "Deploy to Firebase App Hosting".
+# Secrets live in Google Cloud Secret Manager, never in this file. Create them with:
+#   npx firebase-tools apphosting:secrets:set <name>
+
+runConfig:
+  # Scale to zero when idle (no cost), and cap instances so a traffic spike
+  # can't run up the bill. Raise maxInstances if the site gets busy.
+  minInstances: 0
+  maxInstances: 2
+  concurrency: 80
+  cpu: 1
+  memoryMiB: 512
+
+env:
+  - variable: STALL_MODE
+    value: connected
+
+  # Public by design (they ship to the browser), but kept as secrets so the
+  # values come from your Supabase project rather than this public repo.
+  # Needed at build time: Next.js bakes NEXT_PUBLIC_ values into the page code.
+  - variable: NEXT_PUBLIC_SUPABASE_URL
+    secret: stall-supabase-url
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    secret: stall-supabase-publishable-key
+    availability: [BUILD, RUNTIME]
+
+  # Server-only secrets.
+  - variable: DATABASE_URL
+    secret: stall-database-url
+    availability: [RUNTIME]
+  - variable: SUPABASE_SECRET_KEY
+    secret: stall-supabase-secret-key
+    availability: [RUNTIME]
+
+  # Public Nominatim asks every app to identify itself.
+  - variable: GEOCODER_CONTACT
+    value: https://github.com/antiqstav/Stall
+    availability: [RUNTIME]
+
+  # After the first rollout, add APP_URL (the site's address, e.g.
+  # https://stall--<project-id>.us-east4.hosted.app) here or in the console.
