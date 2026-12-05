@@ -65,6 +65,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  // Verified on another device (say, from the email on a phone)? Pick up the
+  // checkmark when this tab comes back into view.
+  const awaitingVerify = !!user && !user.isDemo && !user.emailVerified;
+  useEffect(() => {
+    if (!awaitingVerify) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [awaitingVerify, refresh]);
+
   // Real accounts: follow sign-in/out from other tabs and from email links.
   useEffect(() => {
     if (auth !== "supabase") return;

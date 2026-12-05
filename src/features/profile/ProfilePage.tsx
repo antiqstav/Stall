@@ -244,7 +244,7 @@ function VerifyEmail({ email }: { email: string }) {
       {error && <p className="mt-2 text-danger text-sm" role="alert">{error}</p>}
       {state === "sent" ? (
         <p className="mt-3 text-[14px] text-ink" role="status">
-          Sent to <strong>{email}</strong>. Open the link on this device. It can take a minute; check spam too.
+          Sent to <strong>{email}</strong>. Open the link on any device, then come back here. It can take a minute; check spam too.
         </p>
       ) : (
         <Button className="mt-3" size="sm" variant="secondary" loading={state === "sending"} onClick={send}>
