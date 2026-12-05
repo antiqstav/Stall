@@ -8,7 +8,7 @@ import { ToastProvider } from "@/ui/Toast";
 const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"], display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "Stall — A better bathroom break", template: "%s · Stall" },
+  title: { default: "Stall", template: "%s · Stall" },
   description: "Find a bathroom nearby. Community-shared locations, access codes and honest ratings.",
   applicationName: "Stall",
   icons: { icon: "/icon.svg" },
