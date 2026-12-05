@@ -89,9 +89,38 @@ Supabase's built-in email sender is rate-limited to a handful of messages per ho
 
 ## Deploying
 
-Not deployed. Before you deploy, know these constraints:
+### Firebase App Hosting
 
-- **Hosting:** data lives in Supabase, so the app is stateless and runs on Vercel or any Node host. Set the same env values there, and add the production `/auth/callback` URL to Supabase's Redirect URLs.
+Configured in [`apphosting.yaml`](apphosting.yaml). It scales to zero, so an idle site costs nothing, and it caps at 2 instances.
+
+1. In the [Firebase console](https://console.firebase.google.com), create a project and upgrade it to the **Blaze** (pay-as-you-go) plan. In Google Cloud Billing, set a budget alert (for example $5).
+2. Go to **Build → App Hosting → Get started** and fill in the wizard:
+   - **Region:** `us-east4`, the region nearest a `ca-central-1` Supabase project.
+   - **Repository:** connect GitHub and pick this repo.
+   - **Root directory:** `/`.
+   - **Live branch:** `main`, with automatic rollouts on.
+   - **Runtime:** Node.js 22 or later.
+
+   The first rollout fails until step 3 is done, which is expected.
+3. Create the four secrets from a terminal in this folder. Each command prompts for its value, and the value goes straight to Google Secret Manager. Grant the backend access when asked.
+   ```
+   npx firebase-tools login
+   npx firebase-tools apphosting:secrets:set stall-database-url
+   npx firebase-tools apphosting:secrets:set stall-supabase-secret-key
+   npx firebase-tools apphosting:secrets:set stall-supabase-url
+   npx firebase-tools apphosting:secrets:set stall-supabase-publishable-key
+   ```
+   The values are the same as `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env.local`.
+4. In App Hosting, start a new rollout. Copy the site address it shows (`https://<backend>--<project>.us-east4.hosted.app`).
+5. In App Hosting **Settings → Environment**, add `APP_URL` set to that address, then roll out again.
+6. In Supabase **Authentication → URL Configuration**:
+   - Set **Site URL** to the site address.
+   - Add `<site address>/auth/callback` to **Redirect URLs**.
+   - Keep the `localhost` entry for local development.
+
+### Before real traffic
+
+- **Hosting:** data lives in Supabase, so the app is stateless and runs on Firebase, Vercel or any Node host. Set the same env values there, and add the production `/auth/callback` URL to Supabase's Redirect URLs.
 - **Rate limits** are stored in Postgres and shared across instances. The client key comes from `X-Forwarded-For`; run behind a proxy that overwrites that header, or limits can be evaded.
 - **Email:** configure custom SMTP in Supabase before launch (see above).
 - **Third-party services:** the public OSM tile server and public Nominatim have strict usage policies (light use, identifying User-Agent). For real traffic set `GEOCODER_CONTACT` and switch `NEXT_PUBLIC_MAP_TILE_URL` / `NOMINATIM_URL` to a paid or self-hosted provider.
