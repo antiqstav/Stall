@@ -13,6 +13,7 @@ import * as Mod from "@/app/api/mod/route";
 import * as Me from "@/app/api/me/route";
 import * as DemoReset from "@/app/api/demo/reset/route";
 import * as DemoAuth from "@/app/api/auth/demo/route";
+import * as Venue from "@/app/api/venues/[id]/route";
 import { setClockForTests } from "@/server/db";
 import { cleanDisplayName, markEmailVerified } from "@/server/auth";
 import type { BathroomDetail } from "@/domain/types";
@@ -494,5 +495,57 @@ describe("live status", () => {
     const { deleteAccount } = await import("@/server/repos/users");
     await deleteAccount(u);
     expect(await all("SELECT id FROM status_checkins")).toHaveLength(0);
+  });
+});
+
+describe("indoor directions", () => {
+  const indoor = { floor: "Level 2", zone: "East wing", entrance: "Main doors on 5th Ave", steps: ["Escalator to Level 2", "Past the food court, left"] };
+
+  it("saves floor, area, entrance and steps, and shows them on cards and the detail page", async () => {
+    const u = await makeUser();
+    const { res, data } = await create(u.cookie, { bathroom: { accessMethod: "no_code", label: "Near the food court", indoor } });
+    expect(res.status).toBe(201);
+    expect(data.bathroom.indoor).toEqual(indoor);
+    const list = await body(await Bathrooms.GET(req("/api/bathrooms?bbox=-74.1,40.6,-73.9,40.8"), none));
+    expect(list.results[0]).toMatchObject({ floor: "Level 2", zone: "East wing" });
+    expect(list.results[0].indoor).toBeUndefined(); // steps stay on the detail page
+
+    const bad = await create(u.cookie, { bathroom: { accessMethod: "no_code", indoor: { steps: Array(9).fill("step") } } });
+    expect(bad.res.status).toBe(400);
+  });
+
+  it("lets anyone fix directions right away, and clearing them works", async () => {
+    const u = await makeUser();
+    const { data } = await create(u.cookie, { bathroom: { accessMethod: "no_code", indoor } });
+    const editor = await makeUser("Editor");
+    const edit = (changes: unknown) =>
+      Bathroom.PATCH(req("/x", { method: "PATCH", cookie: editor.cookie, body: { clientRequestId: rid(), changes } }), ctx(data.bathroom.id)).then(body);
+
+    const res = await edit({ indoor: { ...indoor, floor: "Level 3", steps: ["Elevator to 3", "", "Second door"] } });
+    expect(res.applied).toEqual(["indoor"]);
+    expect(res.bathroom.indoor).toEqual({ ...indoor, floor: "Level 3", steps: ["Elevator to 3", "Second door"] });
+
+    const cleared = await edit({ indoor: { floor: null, zone: null, entrance: null, steps: [] } });
+    expect(cleared.bathroom.indoor).toEqual({ floor: null, zone: null, entrance: null, steps: [] });
+    expect((await one<{ steps_json: string | null }>("SELECT steps_json FROM bathrooms WHERE id = ?", data.bathroom.id))!.steps_json).toBeNull();
+  });
+
+  it("lists every bathroom at a venue by floor, and links to it from each bathroom", async () => {
+    const u = await makeUser();
+    const first = await create(u.cookie, { bathroom: { accessMethod: "no_code", label: "Upstairs", indoor: { floor: "Level 2" } } });
+    const venueId = first.data.bathroom.venueId;
+    const second = await create(u.cookie, { venue: null, venueId, bathroom: { accessMethod: "no_code", label: "By the door", indoor: { floor: "Ground" } } });
+    await create(u.cookie, { venue: null, venueId, bathroom: { accessMethod: "no_code", label: "Staff hallway" } });
+
+    const detail: BathroomDetail = await body(await Bathroom.GET(req("/x"), ctx(second.data.bathroom.id)));
+    expect(detail.venueRef).toMatch(new RegExp(`^${venueId}-test-caf`));
+    expect(detail.siblings.map((s) => s.label)).toEqual(["Upstairs", "Staff hallway"]);
+
+    const v = await body(await Venue.GET(req(`/api/venues/${detail.venueRef}`), ctx(detail.venueRef)));
+    expect(v.name).toBe("Test Café");
+    expect(v.bathrooms.map((b: { label: string }) => b.label)).toEqual(["By the door", "Upstairs", "Staff hallway"]);
+    expect(JSON.stringify(v)).not.toContain('"code"' + ":" + '"'); // never a code value
+
+    expect((await Venue.GET(req("/api/venues/nope00"), ctx("nope00"))).status).toBe(404);
   });
 });

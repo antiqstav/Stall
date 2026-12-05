@@ -37,6 +37,7 @@ import { SearchBox } from "../discovery/SearchBox";
 import { PinPicker } from "../map/PinPicker";
 import { AppHeader } from "../shell/AppHeader";
 import { HoursEditor } from "./HoursEditor";
+import { EMPTY_INDOOR_DRAFT, IndoorFields, indoorPayload, type IndoorDraft } from "./IndoorFields";
 
 type Draft = {
   step: 1 | 2 | 3 | 4;
@@ -51,6 +52,7 @@ type Draft = {
   locality: string;
   label: string;
   findingInstructions: string;
+  indoor: IndoorDraft;
   accessMethod: AccessMethod | null;
   code: string;
   codeAck: boolean;
@@ -81,6 +83,7 @@ function newDraft(): Draft {
     locality: "",
     label: "",
     findingInstructions: "",
+    indoor: EMPTY_INDOOR_DRAFT,
     accessMethod: null,
     code: "",
     codeAck: false,
@@ -324,7 +327,8 @@ function StepName({ d, set, errors, headingRef }: StepProps & { errors: Record<s
         </SelectField>
       )}
       <TextField label="Which bathroom?" optional value={d.label} onChange={(e) => set({ label: e.target.value })} maxLength={LIMITS.labelMax} hint="Useful if there's more than one, e.g. “Ground floor, near elevators”." />
-      <TextArea label="How to find it" optional value={d.findingInstructions} onChange={(e) => set({ findingInstructions: e.target.value })} maxLength={LIMITS.instructionsMax} rows={3} placeholder="Inside the café, past the counter." hint="Floor, entrance, or who to ask." />
+      <IndoorFields value={d.indoor ?? EMPTY_INDOOR_DRAFT} onChange={(indoor) => set({ indoor })} />
+      <TextArea label="Other notes on finding it" optional value={d.findingInstructions} onChange={(e) => set({ findingInstructions: e.target.value })} maxLength={LIMITS.instructionsMax} rows={3} placeholder="Inside the café, past the counter." hint="Anything else, like who to ask for the key." />
       {!d.venueId && (
         <TextField label="Street address" optional value={d.addressLine} onChange={(e) => set({ addressLine: e.target.value })} maxLength={160} hint="Skip it for parks and places without one — the pin is enough." />
       )}
@@ -428,6 +432,7 @@ function StepDetails({ d, set, headingRef, onDone }: StepProps & { onDone: (b: B
       bathroom: {
         label: d.label || null,
         findingInstructions: d.findingInstructions || null,
+        indoor: indoorPayload(d.indoor ?? EMPTY_INDOOR_DRAFT),
         accessType: d.accessType,
         purchaseRequired: d.purchaseRequired,
         fee,

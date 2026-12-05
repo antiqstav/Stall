@@ -31,6 +31,7 @@ import { displayName } from "../bathroom/labels";
 import { useBathroom } from "../bathroom/useBathroom";
 import { AppHeader } from "../shell/AppHeader";
 import { HoursEditor } from "./HoursEditor";
+import { IndoorFields, indoorDraftFrom, indoorPayload, type IndoorDraft } from "./IndoorFields";
 
 type Form = {
   name: string;
@@ -38,6 +39,7 @@ type Form = {
   addressLine: string;
   label: string;
   findingInstructions: string;
+  indoor: IndoorDraft;
   accessType: AccessType;
   purchaseRequired: TriState;
   accessMethod: AccessMethod;
@@ -53,6 +55,7 @@ const fromDetail = (b: BathroomDetail): Form => ({
   addressLine: b.venue.addressLine ?? "",
   label: b.label ?? "",
   findingInstructions: b.findingInstructions ?? "",
+  indoor: indoorDraftFrom(b.indoor),
   accessType: b.accessType,
   purchaseRequired: b.purchaseRequired,
   accessMethod: b.accessMethod,
@@ -70,6 +73,7 @@ const FIELD_NAMES: Record<string, string> = {
   point: "location",
   label: "bathroom label",
   findingInstructions: "finding instructions",
+  indoor: "floor and directions inside",
   accessType: "who can use it",
   purchaseRequired: "purchase requirement",
   accessMethod: "access method",
@@ -123,6 +127,9 @@ export function EditPage({ bathroomRef }: { bathroomRef: string }) {
     if (f!.addressLine.trim() !== orig.addressLine) c.addressLine = f!.addressLine;
     if (f!.label.trim() !== orig.label) c.label = f!.label;
     if (f!.findingInstructions.trim() !== orig.findingInstructions) c.findingInstructions = f!.findingInstructions;
+    // Drafts saved before indoor directions existed have no `indoor`.
+    const indoor = indoorPayload(f!.indoor ?? orig.indoor);
+    if (JSON.stringify(indoor) !== JSON.stringify(indoorPayload(orig.indoor))) c.indoor = indoor;
     if (f!.accessType !== orig.accessType) c.accessType = f!.accessType;
     if (f!.purchaseRequired !== orig.purchaseRequired) c.purchaseRequired = f!.purchaseRequired;
     if (f!.accessMethod !== orig.accessMethod) c.accessMethod = f!.accessMethod;
@@ -201,7 +208,8 @@ export function EditPage({ bathroomRef }: { bathroomRef: string }) {
           <section className="space-y-4">
             <h2 className="text-lg font-bold">This bathroom</h2>
             <TextField label="Bathroom label" optional value={f.label} onChange={(e) => set({ label: e.target.value })} maxLength={LIMITS.labelMax} hint="E.g. “Ground floor, near elevators”." />
-            <TextArea label="How to find it" optional value={f.findingInstructions} onChange={(e) => set({ findingInstructions: e.target.value })} maxLength={LIMITS.instructionsMax} rows={3} />
+            <IndoorFields value={f.indoor ?? orig.indoor} onChange={(indoor) => set({ indoor })} />
+            <TextArea label="Other notes on finding it" optional value={f.findingInstructions} onChange={(e) => set({ findingInstructions: e.target.value })} maxLength={LIMITS.instructionsMax} rows={3} hint="Anything the fields above don't cover, like who to ask for the key." />
             <ChoiceGroup legend="Who can use it?" value={f.accessType} onChange={(v) => set({ accessType: v })} columns={2} options={ACCESS_TYPES.map((t) => ({ value: t, label: ACCESS_TYPE_LABELS[t], description: ACCESS_TYPE_HELP[t] }))} />
             <ChoiceGroup legend="Purchase required?" value={f.purchaseRequired} onChange={(v) => set({ purchaseRequired: v })} columns={3} options={[{ value: "yes", label: "Yes" }, { value: "no", label: "No" }, { value: "unknown", label: "Not sure" }]} />
             <ChoiceGroup legend="How do people get in?" value={f.accessMethod} onChange={(v) => set({ accessMethod: v })} columns={2} options={ACCESS_METHODS.map((m) => ({ value: m, label: ACCESS_METHOD_LABELS[m] }))} />

@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
-import { Star } from "lucide-react";
+import { Layers, Star } from "lucide-react";
 import { CATEGORY_LABELS } from "@/domain/constants";
+import { indoorLine } from "@/domain/indoor";
 import type { BathroomSummary } from "@/domain/types";
 import { formatDistance } from "@/lib/format";
 import { Badge, SampleBadge } from "@/ui/Badge";
@@ -28,8 +29,11 @@ export function ResultCard({
   href,
   onSelect,
   onHover,
+  withinVenue,
 }: {
   b: BathroomSummary;
+  /** On the venue page: lead with the bathroom's label instead of repeating the venue name. */
+  withinVenue?: boolean;
   distance: DistanceInfo;
   selected?: boolean;
   href: string;
@@ -42,6 +46,8 @@ export function ResultCard({
   const code = codeLabel(b);
   const fee = feeLabel(b);
   const amenities = knownAmenities(b);
+  // On the venue page the floor is already the group heading.
+  const where = indoorLine(withinVenue ? null : b.floor, b.zone);
   return (
     <Link
       href={href}
@@ -58,11 +64,24 @@ export function ResultCard({
       <div className="flex items-start gap-3">
         <div className="flex-1 min-w-0">
           <h3 className="font-bold text-[16.5px] leading-snug text-ink line-clamp-2 break-words">
-            {b.name}
-            {b.label && <span className="font-medium text-ink-2"> · {b.label}</span>}
+            {withinVenue ? (
+              (b.label ?? "Unlabeled bathroom")
+            ) : (
+              <>
+                {b.name}
+                {b.label && <span className="font-medium text-ink-2"> · {b.label}</span>}
+              </>
+            )}
           </h3>
+          {where && (
+            <p className="mt-0.5 flex items-center gap-1 text-[13.5px] font-semibold text-ink-2">
+              <Layers className="size-3.5 shrink-0" aria-hidden />
+              <span className="sr-only">Inside: </span>
+              {where}
+            </p>
+          )}
           <p className="mt-0.5 text-[13.5px] text-ink-3 flex flex-wrap gap-x-1.5">
-            <span>{CATEGORY_LABELS[b.category]}</span>
+            {!withinVenue && <span>{CATEGORY_LABELS[b.category]}</span>}
             {distance && (
               <>
                 <span aria-hidden>·</span>

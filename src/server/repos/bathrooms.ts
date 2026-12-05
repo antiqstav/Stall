@@ -3,9 +3,10 @@ import { AMENITIES, type Amenity } from "@/domain/constants";
 import { assessCode, isRecentlyWorking, type CodeAssessment } from "@/domain/codePolicy";
 import { bboxCenter, haversineMeters, type BBox } from "@/domain/geo";
 import { openStatus } from "@/domain/hours";
+import { compareFloors, parseSteps } from "@/domain/indoor";
 import { isOutOfService, liveRankPenalty } from "@/domain/liveStatus";
 import { averageRating, bayesianRating, bestNearbyScore, cleanlinessEstimate, type SortMode } from "@/domain/ranking";
-import { bathroomRef } from "@/domain/text";
+import { bathroomRef, venueRef } from "@/domain/text";
 import type {
   AmenitySummary,
   BathroomDetail,
@@ -15,6 +16,7 @@ import type {
   RatingSummary,
   ReviewDTO,
   SessionUser,
+  VenueDetail,
 } from "@/domain/types";
 import { getConfig } from "../config";
 import { all, now, one } from "../db";
@@ -177,6 +179,8 @@ export async function summarize(rows: BathroomRow[]): Promise<BathroomSummary[]>
       venueId: r.venue_id,
       name: r.v_name,
       label: r.label,
+      floor: r.floor,
+      zone: r.zone,
       category: r.v_category,
       lat: r.lat,
       lng: r.lng,
@@ -366,8 +370,8 @@ export async function getDetail(id: string, viewer: SessionUser | null): Promise
     ? await one<AuthorRow>(`SELECT ${AUTHOR_COLS} FROM users WHERE id = ?`, row.created_by)
     : undefined;
 
-  const siblings = await all<{ id: string; label: string | null; access_method: BathroomRow["access_method"] }>(
-    `SELECT id, label, access_method FROM bathrooms WHERE venue_id = ? AND id != ?
+  const siblings = await all<{ id: string; label: string | null; floor: string | null; zone: string | null; access_method: BathroomRow["access_method"] }>(
+    `SELECT id, label, floor, zone, access_method FROM bathrooms WHERE venue_id = ? AND id != ?
        AND listing_status IN ('active','temporarily_unavailable') ORDER BY created_at`,
     row.venue_id,
     id,
@@ -423,6 +427,7 @@ export async function getDetail(id: string, viewer: SessionUser | null): Promise
     },
     bathroomHours: parseHours(row.hours_json),
     findingInstructions: row.finding_instructions,
+    indoor: { floor: row.floor, zone: row.zone, entrance: row.entrance, steps: parseSteps(row.steps_json) },
     fee: { status: row.fee_status, amountMinor: row.fee_amount_minor, currency: row.fee_currency, note: row.fee_note },
     statusNote: row.status_note,
     mergedIntoRef,
@@ -432,9 +437,49 @@ export async function getDetail(id: string, viewer: SessionUser | null): Promise
     reviewsNextCursor: nextCursor,
     createdAt: row.created_at,
     createdBy: creator ? toAuthor(creator) : null,
-    siblings: siblings.map((s) => ({ id: s.id, ref: bathroomRef(s.id, row.v_name, s.label), label: s.label, accessMethod: s.access_method })),
+    siblings: siblings
+      .map((s) => ({ id: s.id, ref: bathroomRef(s.id, row.v_name, s.label), label: s.label, floor: s.floor, zone: s.zone, accessMethod: s.access_method }))
+      .sort((a, b) => compareFloors(a.floor, b.floor)),
+    venueRef: venueRef(row.venue_id, row.v_name),
     recentObservations: { soapNo: obs?.soap_no ?? 0, paperNo: obs?.paper_no ?? 0, closedReports: obs?.closed ?? 0, since },
     viewer: { signedIn: !!viewer, saved, myReview, myVerification, myCheckin: mine, isModerator },
+  };
+}
+
+/** A venue and all its listed bathrooms, lowest floor first. */
+export async function getVenue(venueId: string): Promise<VenueDetail> {
+  const v = await one<{
+    id: string;
+    name: string;
+    category: VenueDetail["category"];
+    address_line: string | null;
+    locality: string | null;
+    lat: number;
+    lng: number;
+    timezone: string;
+    hours_json: string | null;
+    is_sample: number;
+  }>("SELECT id, name, category, address_line, locality, lat, lng, timezone, hours_json, is_sample FROM venues WHERE id = ?", venueId);
+  if (!v) throw notFound("That place");
+  const rows = await all<BathroomRow>(
+    `${BATHROOM_SELECT} WHERE b.venue_id = ? AND b.listing_status IN ('active','temporarily_unavailable') ORDER BY b.created_at`,
+    venueId,
+  );
+  if (!rows.length) throw notFound("That place");
+  const bathrooms = (await summarize(rows)).sort((a, b) => compareFloors(a.floor, b.floor));
+  return {
+    id: v.id,
+    ref: venueRef(v.id, v.name),
+    name: v.name,
+    category: v.category,
+    addressLine: v.address_line,
+    locality: v.locality,
+    lat: v.lat,
+    lng: v.lng,
+    timezone: v.timezone,
+    hours: parseHours(v.hours_json),
+    isSample: !!v.is_sample,
+    bathrooms,
   };
 }
 

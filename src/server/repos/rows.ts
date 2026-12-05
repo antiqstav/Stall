@@ -11,6 +11,10 @@ export type BathroomRow = {
   lat: number;
   lng: number;
   finding_instructions: string | null;
+  floor: string | null;
+  zone: string | null;
+  entrance: string | null;
+  steps_json: string | null;
   access_type: AccessType;
   purchase_required: TriState;
   fee_status: FeeStatus;
