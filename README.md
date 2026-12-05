@@ -51,14 +51,15 @@ To configure, copy `.env.example` to `.env.local` and edit. All values are optio
 1. Create a Supabase project. In `.env.local` fill in `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `DATABASE_URL` (the **Transaction pooler** string from the dashboard's **Connect** button, port 6543, with your database password). `.env.example` says where each one lives. Never commit `.env.local`.
 2. Set `STALL_MODE=connected`.
 3. In the Supabase dashboard, **Authentication → URL Configuration**: set **Site URL** to `http://localhost:3000` (your real domain later) and add `http://localhost:3000/auth/callback` to **Redirect URLs**.
-4. **Authentication → Sign In / Providers → Email**: turn **Confirm email** **off** (Stall lets people in right away and sends its own verify link; opening it adds the checkmark) and set the minimum password length to 10. Optionally, in **Authentication → Emails → Magic Link**, change the subject to something like "Verify your email for Stall", since that template carries the verify link.
-5. Start the app. Stall creates its tables on first start (migrations in `src/server/migrations`) and locks them so the public key can't read them.
+4. **Authentication → Sign In / Providers → Email**: turn **Confirm email** **off** (Stall lets people in right away and sends its own verify link; opening it adds the checkmark) and set the minimum password length to 10.
+5. **Authentication → Emails → Templates**: for **Confirm signup**, **Magic Link**, **Reset Password** and **Change Email Address**, paste the matching file from [`supabase/templates`](supabase/templates) into the body and use the subject written at the top of that file. These links carry a one-time token hash, so they work on any device (open the email on your phone, finish on your laptop). Supabase's default links only work in the browser that asked for them. The links point at your **Site URL**, so while that is `http://localhost:3000` a phone can't open them; test with a second browser on this computer until the app is deployed.
+6. Start the app. Stall creates its tables on first start (migrations in `src/server/migrations`) and locks them so the public key can't read them.
 
 ```powershell
 npm run dev
 ```
 
-6. Create an account in the app (optionally verify it from the email), then make yourself a moderator:
+7. Create an account in the app (optionally verify it from the email), then make yourself a moderator:
 
 ```powershell
 node --env-file=.env.local scripts/set-role.mjs you@example.org moderator

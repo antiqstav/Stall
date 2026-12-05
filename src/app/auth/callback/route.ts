@@ -1,15 +1,18 @@
 import { completeEmailLink } from "@/server/auth";
 import { route } from "@/server/http";
+import { safeNext } from "@/lib/safeNext";
 
 /**
  * Landing point for Supabase email links (verify email, confirm sign-up,
- * reset password, change email). A successful link marks the email verified. Exchanges the one-time code for a session cookie, then sends
- * the person on. Only same-site relative paths are allowed as `next`.
+ * reset password, change email). Accepts `token_hash` links from the
+ * templates in supabase/templates, which work on any device, and older PKCE
+ * `code` links, which only work in the browser that asked for them. A
+ * successful link signs that browser in and marks the email verified.
+ * Only same-site paths are allowed as `next`.
  */
 export const GET = route(async (req) => {
   const url = new URL(req.url);
-  const rawNext = url.searchParams.get("next") ?? "/";
-  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/\\") ? rawNext : "/";
+  const next = safeNext(url.searchParams.get("next"), url.origin);
   const result = await completeEmailLink(req, {
     code: url.searchParams.get("code"),
     tokenHash: url.searchParams.get("token_hash"),

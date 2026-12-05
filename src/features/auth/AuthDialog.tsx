@@ -179,8 +179,8 @@ export function AccountForms({ onDone }: { onDone: (u: SessionUser) => void }) {
         <p className="text-[14.5px] text-ink-2">
           {view === "check-email" ? (
             <>
-              We sent a confirmation link to <strong className="text-ink">{email.trim()}</strong>. Open it on this device to finish — whatever
-              you were doing here is saved.
+              We sent a confirmation link to <strong className="text-ink">{email.trim()}</strong>. Open it on any device, then sign in
+              here. Whatever you were doing is saved.
             </>
           ) : (
             <>If an account exists for that email, a link to set a new password is on its way. It works once and expires in an hour.</>

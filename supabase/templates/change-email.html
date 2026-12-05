@@ -1,0 +1,14 @@
+<!-- Supabase → Authentication → Emails → Change Email Address
+     Subject: Confirm your new email for Stall
+     The link goes straight to Stall with a one-time token hash, so it works on
+     any device (phone, other browser), not only the one that asked for it. -->
+<div style="font-family: Manrope, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #17221d; max-width: 480px; margin: 0 auto; padding: 24px;">
+  <p style="font-size: 22px; font-weight: 800; color: #1d5a43; margin: 0 0 16px;">stall</p>
+  <h1 style="font-size: 20px; margin: 0 0 8px;">Confirm your new email</h1>
+  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 20px;">Tap below to confirm {{ .NewEmail }} as the new email for your Stall account.</p>
+  <p style="margin: 0 0 20px;">
+    <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email_change&next={{ .RedirectTo }}"
+       style="display: inline-block; background: #1d5a43; color: #f7f2e7; text-decoration: none; font-weight: 700; padding: 12px 20px; border-radius: 12px;">Confirm new email</a>
+  </p>
+  <p style="font-size: 13px; color: #5d6b63; line-height: 1.5; margin: 0;">The link works once and expires in an hour. If you didn't ask for this, you can ignore this email.</p>
+</div>
