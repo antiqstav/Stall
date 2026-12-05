@@ -4,7 +4,7 @@ import { MailCheck } from "lucide-react";
 import type { MeResponse, SessionUser } from "@/domain/types";
 import { LIMITS } from "@/domain/constants";
 import { api, ApiError } from "@/lib/api";
-import { authMessage, authRedirect, sendVerifyLink, supabaseBrowser } from "@/lib/supabaseBrowser";
+import { authMessage, authRedirect, EMAIL_VERIFICATION, sendVerifyLink, supabaseBrowser } from "@/lib/supabaseBrowser";
 import { Button } from "@/ui/Button";
 import { Dialog } from "@/ui/Dialog";
 import { TextField } from "@/ui/Field";
@@ -139,10 +139,16 @@ export function AccountForms({ onDone }: { onDone: (u: SessionUser) => void }) {
         if (error) return setError(authMessage(error));
         if (data.session) {
           // Use the app right away; verifying later adds a checkmark.
-          const sent = await sendVerifyLink(addr, here());
+          const sent = EMAIL_VERIFICATION ? await sendVerifyLink(addr, here()) : null;
           const me = await loadMe();
           if (me) {
-            toast(sent.error ? "Welcome to Stall! You can verify your email anytime from your profile." : "Welcome to Stall! We emailed you a link to verify your address — no rush.");
+            toast(
+              !sent
+                ? "Welcome to Stall!"
+                : sent.error
+                  ? "Welcome to Stall! You can verify your email anytime from your profile."
+                  : "Welcome to Stall! We emailed you a link to verify your address — no rush.",
+            );
             return onDone(me);
           }
         }
@@ -274,7 +280,13 @@ export function AccountForms({ onDone }: { onDone: (u: SessionUser) => void }) {
           autoComplete="email"
           inputMode="email"
           error={fields.email}
-          hint={view === "signup" ? "Private. Never shown publicly. We'll email a link to verify it — you can start right away." : undefined}
+          hint={
+            view === "signup"
+              ? EMAIL_VERIFICATION
+                ? "Private. Never shown publicly. We'll email a link to verify it — you can start right away."
+                : "Private. Never shown publicly."
+              : undefined
+          }
           required
         />
         {view !== "forgot" && (

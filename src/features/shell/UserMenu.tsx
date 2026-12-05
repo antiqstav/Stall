@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { EMAIL_VERIFICATION } from "@/lib/supabaseBrowser";
 import { VerifiedMark } from "@/ui/VerifiedMark";
 import { useEffect, useRef, useState } from "react";
 import { Bookmark, LogOut, Shield, User } from "lucide-react";
@@ -58,7 +59,7 @@ export function UserMenu() {
               <span className="truncate">{user.displayName}</span>
               {user.emailVerified && <VerifiedMark />}
             </p>
-            {!user.isDemo && !user.emailVerified && (
+            {EMAIL_VERIFICATION && !user.isDemo && !user.emailVerified && (
               <Link href="/profile#verify" className="text-xs text-ink-3 underline underline-offset-2" onClick={() => setOpen(false)}>
                 Verify your email
               </Link>

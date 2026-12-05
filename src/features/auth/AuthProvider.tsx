@@ -4,7 +4,7 @@ import type { MeResponse, SessionUser } from "@/domain/types";
 import { api, ApiError } from "@/lib/api";
 import { useToast } from "@/ui/Toast";
 import { useLatest } from "@/lib/useLatest";
-import { supabaseBrowser } from "@/lib/supabaseBrowser";
+import { EMAIL_VERIFICATION, supabaseBrowser } from "@/lib/supabaseBrowser";
 import { AuthDialog } from "./AuthDialog";
 
 export class AuthCancelled extends Error {
@@ -67,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Verified on another device (say, from the email on a phone)? Pick up the
   // checkmark when this tab comes back into view.
-  const awaitingVerify = !!user && !user.isDemo && !user.emailVerified;
+  const awaitingVerify = EMAIL_VERIFICATION && !!user && !user.isDemo && !user.emailVerified;
   useEffect(() => {
     if (!awaitingVerify) return;
     const onVisible = () => {
