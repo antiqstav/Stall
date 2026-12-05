@@ -260,4 +260,25 @@ ALTER TABLE users ADD COLUMN email_verified_at TEXT;
 UPDATE users SET email_verified_at = created_at WHERE email IS NOT NULL AND is_demo = 0 AND is_sample = 0 AND deleted_at IS NULL;
 `,
   },
+  {
+    // Live status: "Was it usable?" check-ins. They reveal where someone was
+    // and when, so the app deletes them after a day and only ever shows counts.
+    // Locked out of the public API like every other table.
+    id: "0004_status_checkins",
+    sql: `
+CREATE TABLE status_checkins (
+  id TEXT PRIMARY KEY,
+  bathroom_id TEXT NOT NULL REFERENCES bathrooms(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  state TEXT NOT NULL CHECK (state IN ('working','out_of_order','cleaning','closed','no_access')),
+  wait TEXT CHECK (wait IS NULL OR wait IN ('none','short','long')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX status_checkins_bathroom_time ON status_checkins(bathroom_id, updated_at);
+CREATE INDEX status_checkins_user_bathroom ON status_checkins(user_id, bathroom_id, updated_at);
+CREATE INDEX status_checkins_time ON status_checkins(updated_at);
+ALTER TABLE status_checkins ENABLE ROW LEVEL SECURITY;
+`,
+  },
 ];

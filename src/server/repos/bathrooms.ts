@@ -3,6 +3,7 @@ import { AMENITIES, type Amenity } from "@/domain/constants";
 import { assessCode, isRecentlyWorking, type CodeAssessment } from "@/domain/codePolicy";
 import { bboxCenter, haversineMeters, type BBox } from "@/domain/geo";
 import { openStatus } from "@/domain/hours";
+import { isOutOfService, liveRankPenalty } from "@/domain/liveStatus";
 import { averageRating, bayesianRating, bestNearbyScore, cleanlinessEstimate, type SortMode } from "@/domain/ranking";
 import { bathroomRef } from "@/domain/text";
 import type {
@@ -19,6 +20,7 @@ import { getConfig } from "../config";
 import { all, now, one } from "../db";
 import { notFound } from "../errors";
 import { AUTHOR_COLS, BATHROOM_SELECT, inList, parseHours, toAuthor, type AuthorRow, type BathroomRow } from "./rows";
+import { liveStatusFor, myCheckin } from "./status";
 
 type CodeVersionRow = {
   id: string;
@@ -144,6 +146,8 @@ export async function summarize(rows: BathroomRow[]): Promise<BathroomSummary[]>
     )).map((r) => [r.venue_id, r.n]),
   );
 
+  const live = await liveStatusFor(ids);
+
   const policy = getConfig().policy;
   const t = now();
   return rows.map((r) => {
@@ -200,6 +204,7 @@ export async function summarize(rows: BathroomRow[]): Promise<BathroomSummary[]>
       openClosureReports: closure.get(r.id) ?? 0,
       isSample: !!r.is_sample,
       siblingCount: siblings.get(r.venue_id) ?? 1,
+      live: live.get(r.id) ?? null,
     } satisfies BathroomSummary;
   });
 }
@@ -216,7 +221,7 @@ export type NearbyFilters = {
 
 export function applyFilters(list: BathroomSummary[], f: NearbyFilters, at: Date = now()): BathroomSummary[] {
   return list.filter((b) => {
-    if (f.openNow && (b.listingStatus !== "active" || openStatus(b.hours, b.timezone, at).state !== "open")) return false;
+    if (f.openNow && (b.listingStatus !== "active" || openStatus(b.hours, b.timezone, at).state !== "open" || isOutOfService(b.live))) return false;
     if (f.publicAccess && b.accessType !== "public") return false;
     if (f.noPurchase && b.purchaseRequired !== "no") return false;
     if (f.noCode && b.accessMethod !== "no_code") return false;
@@ -251,7 +256,8 @@ export async function nearby(bbox: BBox, filters: NearbyFilters, sort: SortMode)
     sort === "rating"
       ? b.rating.bayesian - a.rating.bayesian || b.rating.count - a.rating.count
       : sort === "best"
-        ? bestNearbyScore(haversineMeters(center, b), b.rating.cleanlinessScore) - bestNearbyScore(haversineMeters(center, a), a.rating.cleanlinessScore)
+        ? bestNearbyScore(haversineMeters(center, b), b.rating.cleanlinessScore) - liveRankPenalty(b.live) -
+          (bestNearbyScore(haversineMeters(center, a), a.rating.cleanlinessScore) - liveRankPenalty(a.live))
         : haversineMeters(center, a) - haversineMeters(center, b),
   );
   return {
@@ -376,11 +382,13 @@ export async function getDetail(id: string, viewer: SessionUser | null): Promise
   );
 
   let myVerification: BathroomDetail["viewer"]["myVerification"] = null;
+  let mine: BathroomDetail["viewer"]["myCheckin"] = null;
   let saved = false;
   let myReview: ReviewDTO | null = null;
   if (viewer) {
     saved = !!await one("SELECT 1 FROM saved_bathrooms WHERE user_id = ? AND bathroom_id = ?", viewer.id, id);
     myReview = await getMyReview(id, viewer.id);
+    mine = await myCheckin(id, viewer.id);
     if (cv) {
       const v = await one<{ outcome: "worked" | "failed"; updated_at: string }>(
         "SELECT outcome, updated_at FROM code_verifications WHERE code_version_id = ? AND user_id = ?",
@@ -426,7 +434,7 @@ export async function getDetail(id: string, viewer: SessionUser | null): Promise
     createdBy: creator ? toAuthor(creator) : null,
     siblings: siblings.map((s) => ({ id: s.id, ref: bathroomRef(s.id, row.v_name, s.label), label: s.label, accessMethod: s.access_method })),
     recentObservations: { soapNo: obs?.soap_no ?? 0, paperNo: obs?.paper_no ?? 0, closedReports: obs?.closed ?? 0, since },
-    viewer: { signedIn: !!viewer, saved, myReview, myVerification, isModerator },
+    viewer: { signedIn: !!viewer, saved, myReview, myVerification, myCheckin: mine, isModerator },
   };
 }
 

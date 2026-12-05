@@ -4,6 +4,7 @@ import * as Bathrooms from "@/app/api/bathrooms/route";
 import * as Bathroom from "@/app/api/bathrooms/[id]/route";
 import * as Codes from "@/app/api/bathrooms/[id]/codes/route";
 import * as Verify from "@/app/api/codes/[id]/verify/route";
+import * as Status from "@/app/api/bathrooms/[id]/status/route";
 import * as Review from "@/app/api/bathrooms/[id]/review/route";
 import * as Save from "@/app/api/bathrooms/[id]/save/route";
 import * as Saved from "@/app/api/me/saved/route";
@@ -410,5 +411,88 @@ describe("demo mode", () => {
   it("demo sign-in and reset are refused in connected mode", async () => {
     expect((await DemoAuth.POST(req("/x", { method: "POST", body: { persona: "moderator" } }), none)).status).toBe(403);
     expect((await DemoReset.POST(req("/x", { method: "POST" }), none)).status).toBe(403);
+  });
+});
+
+describe("live status", () => {
+  const checkIn = (cookie: string | undefined, ref: string, b: Record<string, unknown>) =>
+    Status.POST(req(`/api/bathrooms/${ref}/status`, { method: "POST", cookie, body: b }), ctx(ref));
+
+  it("needs sign-in, validates input, and shows up on the listing", async () => {
+    const owner = await makeUser("Owner");
+    const { data } = await create(owner.cookie);
+    const ref = data.bathroom.ref;
+    expect((await checkIn(undefined, ref, { state: "out_of_order" })).status).toBe(401);
+    expect((await checkIn(owner.cookie, ref, { state: "on_fire" })).status).toBe(400);
+
+    const visitor = await makeUser("Visitor");
+    const res = await checkIn(visitor.cookie, ref, { state: "out_of_order", wait: "long" });
+    expect(res.status).toBe(200);
+    const out = await body(res);
+    expect(out.live).toMatchObject({ state: "out_of_order", usable: false, reporters: 1, disputed: false });
+    // A line length only means something if it worked.
+    expect(out.myCheckin.wait).toBeNull();
+
+    const detail: BathroomDetail = await body(await Bathroom.GET(req(`/api/bathrooms/${ref}`, { cookie: visitor.cookie }), ctx(ref)));
+    expect(detail.live?.state).toBe("out_of_order");
+    expect(detail.viewer.myCheckin?.state).toBe("out_of_order");
+    const list = await body(await Bathrooms.GET(req("/api/bathrooms?bbox=-74.1,40.6,-73.9,40.8"), none));
+    expect(list.results[0].live.state).toBe("out_of_order");
+  });
+
+  it("replaces a quick second answer instead of counting twice, then expires and is deleted after a day", async () => {
+    const u = await makeUser();
+    const { data } = await create(u.cookie);
+    const ref = data.bathroom.ref;
+    const t0 = new Date("2026-12-05T12:00:00Z");
+    setClockForTests(() => t0);
+    await checkIn(u.cookie, ref, { state: "working" });
+    setClockForTests(() => new Date(t0.getTime() + 3 * 60_000));
+    const second = await body(await checkIn(u.cookie, ref, { state: "working", wait: "short" }));
+    expect(second.live).toMatchObject({ usable: true, reporters: 1, wait: "short" });
+    expect((await all("SELECT id FROM status_checkins")).length).toBe(1);
+
+    // Three hours later the "working" report no longer counts.
+    setClockForTests(() => new Date(t0.getTime() + 3 * 3600_000));
+    const later: BathroomDetail = await body(await Bathroom.GET(req(`/api/bathrooms/${ref}`), ctx(ref)));
+    expect(later.live).toBeNull();
+
+    // A day later, the next check-in sweeps the old one away.
+    setClockForTests(() => new Date(t0.getTime() + 25 * 3600_000));
+    await checkIn(u.cookie, ref, { state: "cleaning" });
+    expect((await all("SELECT id FROM status_checkins")).length).toBe(1);
+    setClockForTests(null);
+  });
+
+  it("leaves places reported out of service out of \"Open now\"", async () => {
+    const u = await makeUser();
+    const allDay: [string, string][] = [["00:00", "24:00"]];
+    const hours = { mon: allDay, tue: allDay, wed: allDay, thu: allDay, fri: allDay, sat: allDay, sun: allDay };
+    const { data } = await create(u.cookie, { venue: { name: "All Day Diner", category: "restaurant", lat: 40.7128, lng: -74.006, timezone: "America/New_York", hours } });
+    const url = "/api/bathrooms?bbox=-74.1,40.6,-73.9,40.8&openNow=1";
+    expect((await body(await Bathrooms.GET(req(url), none))).results).toHaveLength(1);
+    await checkIn(u.cookie, data.bathroom.ref, { state: "out_of_order" });
+    expect((await body(await Bathrooms.GET(req(url), none))).results).toHaveLength(0);
+  });
+
+  it("ranks places reported out of service below ones that might work", async () => {
+    const u = await makeUser();
+    const near = await create(u.cookie, { venue: { name: "Near Cafe", category: "cafe", lat: 40.7128, lng: -74.006, timezone: "America/New_York" } });
+    const far = await create(u.cookie, { venue: { name: "Far Cafe", category: "cafe", lat: 40.7135, lng: -74.006, timezone: "America/New_York" } });
+    const bbox = "/api/bathrooms?bbox=-74.01,40.7108,-74.002,40.7148&sort=best";
+    const before = await body(await Bathrooms.GET(req(bbox), none));
+    expect(before.results[0].id).toBe(near.data.bathroom.id);
+    await checkIn(u.cookie, near.data.bathroom.ref, { state: "closed" });
+    const after = await body(await Bathrooms.GET(req(bbox), none));
+    expect(after.results.map((r: { id: string }) => r.id)).toEqual([far.data.bathroom.id, near.data.bathroom.id]);
+  });
+
+  it("deletes a person's check-ins with their account", async () => {
+    const u = await makeUser();
+    const { data } = await create(u.cookie);
+    await checkIn(u.cookie, data.bathroom.ref, { state: "working" });
+    const { deleteAccount } = await import("@/server/repos/users");
+    await deleteAccount(u);
+    expect(await all("SELECT id FROM status_checkins")).toHaveLength(0);
   });
 });

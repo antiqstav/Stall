@@ -18,7 +18,8 @@ import {
   XCircle,
   ExternalLink,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLatest } from "@/lib/useLatest";
 import { AMENITIES, AMENITY_LABELS, CATEGORY_LABELS } from "@/domain/constants";
 import { listingFreshnessLabel, relativeDays } from "@/domain/freshness";
 import { currentDayIn, DAY_LABELS, DAYS, formatIntervals, type WeeklyHours } from "@/domain/hours";
@@ -34,7 +35,9 @@ import { cx } from "@/ui/cx";
 import { AuthCancelled, useAuth } from "../auth/AuthProvider";
 import { DistanceText, type DistanceInfo } from "../discovery/ResultCard";
 import { CodeCard } from "./CodeCard";
-import { accessLabel, appleMapsUrl, codeLabel, directionsUrl, displayName, openLabel, osmUrl } from "./labels";
+import { isOutOfService } from "@/domain/liveStatus";
+import { accessLabel, appleMapsUrl, codeLabel, directionsUrl, displayName, liveLabel, openLabel, osmUrl } from "./labels";
+import { LiveStatusCard, wentKey } from "./LiveStatusCard";
 import { ReportDialog } from "./ReportDialog";
 import { ReviewsSection } from "./ReviewsSection";
 import { useBathroom } from "./useBathroom";
@@ -123,11 +126,29 @@ function Detail({
   const [confirming, setConfirming] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const open = openLabel(b);
+  const live = liveLabel(b.live);
   const access = accessLabel(b);
   const code = codeLabel(b);
   const listingFresh = listingFreshnessLabel(b.detailsConfirmedAt, DEFAULT_POLICY.listingStaleDays);
   const address = [b.venue.addressLine, b.venue.locality, b.venue.region].filter(Boolean).join(", ");
   const H = variant === "page" ? "h1" : "h2";
+
+  // Live status changes minute to minute: refresh while the page is in view.
+  const reloadRef = useLatest(reload);
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      if (document.visibilityState === "visible") reloadRef.current();
+    }, 60_000);
+    return () => window.clearInterval(t);
+  }, [reloadRef]);
+
+  function wentForDirections() {
+    try {
+      sessionStorage.setItem(wentKey(b.id), String(Date.now()));
+    } catch {
+      /* ignore */
+    }
+  }
 
   async function toggleSave() {
     setSaving(true);
@@ -223,6 +244,13 @@ function Detail({
           )}
         </div>
         <div className="mt-3 flex flex-wrap gap-1.5">
+          {live && (
+            <a href="#live" className="rounded-full">
+              <Badge tone={live.tone} icon={live.icon}>
+                {live.text}
+              </Badge>
+            </a>
+          )}
           <Badge tone={open.tone} icon={<Clock className="size-3.5" aria-hidden />}>
             {open.text}
           </Badge>
@@ -242,7 +270,7 @@ function Detail({
 
       {/* 2. Directions + actions */}
       <div className="mt-4 grid grid-cols-[1fr_auto_auto_auto] gap-2">
-        <a href={directionsUrl(b.lat, b.lng)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-2 h-12 rounded-[var(--radius-md)] bg-accent text-white font-semibold hover:bg-accent-hover shadow-sm">
+        <a href={directionsUrl(b.lat, b.lng)} onClick={wentForDirections} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-2 h-12 rounded-[var(--radius-md)] bg-accent text-white font-semibold hover:bg-accent-hover shadow-sm">
           <Navigation className="size-4.5" aria-hidden />
           Directions
           <span className="sr-only">(opens Google Maps in a new tab)</span>
@@ -270,6 +298,7 @@ function Detail({
       </p>
 
       <div className="mt-5 space-y-5">
+        <LiveStatusCard b={b} setData={setData} />
         <CodeCard b={b} onChanged={reload} />
 
         {/* 3. Finding it */}
@@ -364,6 +393,13 @@ function Detail({
 
 function StatusBanners({ b }: { b: BathroomDetail }) {
   const items: React.ReactNode[] = [];
+  const live = liveLabel(b.live);
+  if (isOutOfService(b.live) && live)
+    items.push(
+      <Notice key="live" tone={live.tone === "danger" ? "danger" : "warning"} title={`${live.text.split(" · ")[0]} right now`}>
+        {live.detail} Check before you go, or pick another place nearby.
+      </Notice>,
+    );
   if (b.listingStatus === "merged" && b.mergedIntoRef)
     items.push(
       <Notice key="m" tone="info" title="This listing was merged">

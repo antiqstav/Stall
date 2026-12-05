@@ -14,6 +14,7 @@ export const LIMITS = {
   edit: { max: 40, windowMs: 60 * 60_000 },
   code: { max: 30, windowMs: 60 * 60_000 },
   verify: { max: 60, windowMs: 60 * 60_000 },
+  checkin: { max: 30, windowMs: 60 * 60_000 },
   review: { max: 30, windowMs: 60 * 60_000 },
   report: { max: 30, windowMs: 60 * 60_000 },
   save: { max: 200, windowMs: 60 * 60_000 },

@@ -516,6 +516,7 @@ export async function resetDemoData() {
   if (getConfig().mode !== "demo") throw new Error("Demo reset is only available in demo mode.");
   await tx(async () => {
     for (const table of [
+      "status_checkins",
       "moderation_actions",
       "reports",
       "edit_suggestions",

@@ -12,6 +12,7 @@ import type {
   VenueCategory,
 } from "./constants";
 import type { CodeStatus } from "./codePolicy";
+import type { CheckinState, LiveStatus, Wait } from "./liveStatus";
 import type { WeeklyHours } from "./hours";
 
 export type AmenityState = {
@@ -74,6 +75,8 @@ export type BathroomSummary = {
   openClosureReports: number;
   isSample: boolean;
   siblingCount: number;
+  /** Is it usable right now, per recent check-ins. Null when nobody has reported lately. */
+  live: LiveStatus | null;
 };
 
 export type PublicCode = {
@@ -140,6 +143,8 @@ export type BathroomDetail = BathroomSummary & {
     saved: boolean;
     myReview: ReviewDTO | null;
     myVerification: { versionId: string; outcome: "worked" | "failed"; at: string } | null;
+    /** The viewer's own still-current check-in. */
+    myCheckin: { state: CheckinState; wait: Wait | null; at: string } | null;
     isModerator: boolean;
   };
 };

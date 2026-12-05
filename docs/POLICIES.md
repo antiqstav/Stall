@@ -79,6 +79,18 @@ Rules:
 - Averages and counts are computed from current, visible reviews only. "Best rated" sorting uses a Bayesian average (prior 3.5, weight 3), so a single 5★ doesn't outrank many 4.6★ reviews. Small samples are labelled.
 - A review is hidden automatically when **3** different people report it [`REVIEW_REPORT_HIDE_THRESHOLD`], or immediately for a personal-information report. A moderator restores or removes it; editing a hidden review does not unhide it.
 
+## Live status
+
+"Is it usable right now?" comes from visitors' check-ins, not from Stall. Anyone signed in can answer **Working**, **Out of order**, **Closed for cleaning**, **Closed early** or **Couldn't get in**, and after "Working" add the line length (none / short / long).
+
+- **One voice per person:** only each person's newest check-in counts. Answering again within 10 minutes replaces the earlier answer instead of adding a second one (to fix a mis-tap or add the line).
+- **Reports expire:** working 2 h, out of order 6 h, cleaning 45 min, closed early 4 h, couldn't get in 2 h.
+- **Newer wins:** a report's weight halves every 30 minutes; a verified account's report counts 1.5×. The side (usable / not usable) with more weight wins; when the other side has at least half as much, Stall shows **Mixed reports** instead of picking one.
+- **What changes:** cards, the detail page and map pins show the status with how long ago and how many people reported it. A confident "not usable" puts a warning at the top of the page, turns the pin red, drops the place below everything nearby in **Closest & cleanest**, and leaves it out of **Open now**. Mixed reports cost a little in ranking. Lists and pages refresh every minute while open.
+- **Anti-abuse:** sign-in required, 30 check-ins per person per hour, one counted answer per person per place, reports decay quickly, and anyone can counter a false report with a newer one.
+- **Privacy:** check-ins show where someone was and when, so they are deleted after **24 hours** and when the account is deleted. Other people see counts ("2 people"), never who.
+- **The Directions nudge:** when you tap Directions and come back to the page 2 minutes to 3 hours later, it asks "Was it usable?". The time you left is kept in your browser's session storage only.
+
 ## Reports and moderation
 
 - Report reasons — listing: temporarily closed, permanently closed, wrong location, duplicate, not a bathroom, other. Review: harassment, personal information, spam, off-topic, misleading, other. Code: restricted code, personal information, other.
