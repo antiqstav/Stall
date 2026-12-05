@@ -16,6 +16,7 @@ export default function Page() {
         <li>Stall asks for your location only when you tap “Use my location”, and uses it once in your browser to center the map and sort by distance.</li>
         <li>Your precise location is not sent to Stall&apos;s server or stored. The server receives only the map area you are viewing, which it doesn&apos;t log.</li>
         <li>When you add a bathroom using your location, that point is saved as the bathroom&apos;s location — not as a history of where you were.</li>
+        <li>To open the map near you without asking, Stall uses the rough area (about city level) that our hosting provider estimates from your IP address. It only sets where the map starts and is not stored or logged.</li>
         <li>Stall never asks for background location.</li>
       </ul>
       <h2>Map and search providers</h2>

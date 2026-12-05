@@ -98,7 +98,8 @@ function newDraft(): Draft {
 
 const STEPS = ["Location", "Name", "Access", "Details"];
 
-export function AddWizard() {
+/** `approx`: the visitor's rough area from the host's IP lookup, if any. */
+export function AddWizard({ approx = null }: { approx?: LatLng | null }) {
   const draft = useDraft<Draft>("add", newDraft);
   const d = draft.value;
   const set = (p: Partial<Draft>) => draft.setValue({ ...d, ...p });
@@ -176,7 +177,7 @@ export function AddWizard() {
           </Notice>
         )}
 
-        {d.step === 1 && <StepLocation d={d} set={set} error={errors.point} headingRef={headingRef} />}
+        {d.step === 1 && <StepLocation d={d} set={set} error={errors.point} headingRef={headingRef} approx={approx} />}
         {d.step === 2 && <StepName d={d} set={set} errors={errors} headingRef={headingRef} />}
         {d.step === 3 && <StepAccess d={d} set={set} errors={errors} headingRef={headingRef} />}
         {d.step === 4 && <StepDetails d={d} set={set} headingRef={headingRef} onDone={(b, ratingSaved) => { draft.clear(); setDone({ b, ratingSaved }); }} />}
@@ -211,7 +212,7 @@ function StepHeading({ headingRef, children, sub }: { headingRef: StepProps["hea
   );
 }
 
-function StepLocation({ d, set, error, headingRef }: StepProps & { error?: string }) {
+function StepLocation({ d, set, error, headingRef, approx }: StepProps & { error?: string; approx: LatLng | null }) {
   const [gps, setGps] = useState<"idle" | "locating" | "denied" | "failed">("idle");
   const [recenter, setRecenter] = useState(0);
   const [initial] = useState<LatLng>(() => {
@@ -221,7 +222,7 @@ function StepLocation({ d, set, error, headingRef }: StepProps & { error?: strin
     } catch {
       /* ignore */
     }
-    return DEFAULT_POINT;
+    return approx ?? DEFAULT_POINT;
   });
 
   function useGps() {
