@@ -9,6 +9,7 @@ honest signal of how recently that code worked.
 - **Detail pages:** linkable at `/b/<id>-<name>`, with hours in the venue's own timezone, amenities (Yes / No / Unknown), directions links, share, save, reviews.
 - **Access codes:** stored as text (leading zeros, `#`, `*`, letters kept), lifecycle reported → confirmed → stale / disputed, idempotent "worked / didn't work", full version history for audit. See [docs/POLICIES.md](docs/POLICIES.md).
 - **Add a bathroom:** a ~1 minute, 4-step flow; the draft survives reloads and sign-in, duplicates nearby are flagged, and submit is idempotent.
+- **Live status:** "Was it usable?" check-ins (working, out of order, cleaning, closed early, couldn't get in, plus line length) give a minute-by-minute status that expires on its own; out-of-service places get a warning, a red pin and a lower rank. Asked again when you return from Directions. See [docs/POLICIES.md](docs/POLICIES.md#live-status).
 - **Reviews:** one per person per bathroom (editing replaces it), with stars plus an optional 0–10 cleanliness slider; aggregates computed from live rows.
 - **Ranking:** "Closest & cleanest" (default) blends distance and cleanliness; also "Nearest" and Bayesian "Top rated". See [docs/POLICIES.md](docs/POLICIES.md).
 - **Accounts:** Supabase Auth. People can use Stall right after signing up; confirming their email adds a public **verified checkmark** on their name. Password reset and change password included.
@@ -72,6 +73,7 @@ Supabase's built-in email sender is rate-limited to a handful of messages per ho
 
 | Command | What it does |
 |---|---|
+| `npm run dev:demo` | Runs the app in demo mode (sample data, demo sign-in, local database) even when `.env.local` points at Supabase. Use it to try changes without touching real data. |
 | `npm test` | Vitest: domain rules + API route tests against a fresh in-memory Postgres (PGlite). Supabase Auth itself is not exercised; tests use local sessions. |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |

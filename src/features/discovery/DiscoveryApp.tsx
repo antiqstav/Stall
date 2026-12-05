@@ -5,9 +5,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Loader2, Plus, RotateCw, Search, Navigation, List, Map as MapIcon } from "lucide-react";
 import { bboxAround, haversineMeters, movedSignificantly, bboxToString, type BBox, type LatLng } from "@/domain/geo";
 import type { BathroomSummary, SearchResult } from "@/domain/types";
+import { liveRankPenalty } from "@/domain/liveStatus";
 import { bestNearbyScore, type SortMode } from "@/domain/ranking";
 import { api, ApiError } from "@/lib/api";
 import { useIsDesktop, useMediaQuery } from "@/lib/useMedia";
+import { useLatest } from "@/lib/useLatest";
 import { Button, IconButton, LinkButton } from "@/ui/Button";
 import { Wordmark } from "@/ui/Logo";
 import { Notice } from "@/ui/Notice";
@@ -73,17 +75,20 @@ export function DiscoveryApp({ approx = null }: { approx?: LatLng | null }) {
   const listTop = useRef<HTMLDivElement>(null);
 
   const fetchArea = useCallback(
-    async (bbox: BBox, f: Filters = filters, s: typeof sort = sort) => {
+    /** `quiet`: background refresh for live status; keeps the list on screen and ignores errors. */
+    async (bbox: BBox, f: Filters = filters, s: typeof sort = sort, quiet = false) => {
       const id = ++reqId.current;
-      setSearched(bbox);
-      setList((l) => ({ ...l, status: "loading" }));
+      if (!quiet) {
+        setSearched(bbox);
+        setList((l) => ({ ...l, status: "loading" }));
+      }
       try {
         const qs = filtersToQuery(f);
         const data = await api<Omit<ListState, "status">>(`/api/bathrooms?bbox=${bboxToString(bbox)}&sort=${s}${qs ? `&${qs}` : ""}`);
         if (id !== reqId.current) return; // a newer request superseded this one
         setList({ status: "ok", ...data });
       } catch (err) {
-        if (id !== reqId.current) return;
+        if (id !== reqId.current || quiet) return;
         setList((l) => ({ ...l, status: "error", error: err instanceof ApiError ? err.message : "Couldn't load bathrooms." }));
       }
     },
@@ -104,6 +109,16 @@ export function DiscoveryApp({ approx = null }: { approx?: LatLng | null }) {
       void fetchArea(bboxAround(initialView.center, 2500));
     }
   }, [mapFailed, searched, fetchArea, initialView.center]);
+
+  // Live status changes minute to minute: quietly refresh the visible area while the tab is in view.
+  const liveRefresh = useLatest({ searched, status: list.status, fetchArea });
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      const { searched: area, status, fetchArea: refetch } = liveRefresh.current;
+      if (area && status === "ok" && document.visibilityState === "visible") void refetch(area, undefined, undefined, true);
+    }, 60_000);
+    return () => window.clearInterval(t);
+  }, [liveRefresh]);
 
   // Refetch when filters or sort change, for the same area.
   const firstFilter = useRef(true);
@@ -129,8 +144,8 @@ export function DiscoveryApp({ approx = null }: { approx?: LatLng | null }) {
     if (sort === "best" && refPoint)
       arr.sort(
         (a, b) =>
-          bestNearbyScore(haversineMeters(refPoint.point, b), b.rating.cleanlinessScore) -
-          bestNearbyScore(haversineMeters(refPoint.point, a), a.rating.cleanlinessScore),
+          bestNearbyScore(haversineMeters(refPoint.point, b), b.rating.cleanlinessScore) - liveRankPenalty(b.live) -
+          (bestNearbyScore(haversineMeters(refPoint.point, a), a.rating.cleanlinessScore) - liveRankPenalty(a.live)),
       );
     return arr;
   }, [list.results, sort, refPoint]);

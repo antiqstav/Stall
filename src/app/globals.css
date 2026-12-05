@@ -199,6 +199,14 @@ dialog.stall-dialog[open] > .dialog-panel {
   border-color: var(--ink-3);
   border-style: dashed;
 }
+/* Reported not usable right now (live status). */
+.stall-pin[data-alert="true"] .stall-pin-body {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.stall-pin[data-alert="true"] .stall-pin-body > span {
+  color: var(--danger);
+}
 .stall-cluster {
   display: grid;
   place-items: center;

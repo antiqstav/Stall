@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import type * as Leaflet from "leaflet";
 import Supercluster from "supercluster";
 import type { BBox, LatLng } from "@/domain/geo";
+import { isOutOfService } from "@/domain/liveStatus";
 import type { BathroomSummary } from "@/domain/types";
 import { useLatest } from "@/lib/useLatest";
 import { loadLeaflet, TILE_ATTRIBUTION, TILE_URL } from "./leaflet";
@@ -126,7 +127,7 @@ export function MapView(props: Props) {
       if (!b) continue;
       const selected = b.id === selectedId || b.id === hoveredId;
       const label = b.rating.count ? b.rating.average!.toFixed(1) : "•";
-      const name = b.label ? `${b.name}, ${b.label}` : b.name;
+      const name = (b.label ? `${b.name}, ${b.label}` : b.name) + (isOutOfService(b.live) ? " (reported not usable right now)" : "");
       const marker = lib.marker([b.lat, b.lng], {
         icon: lib.divIcon({
           className: "stall-pin",
@@ -145,6 +146,7 @@ export function MapView(props: Props) {
         if (icon) {
           icon.dataset.selected = String(selected);
           icon.dataset.muted = String(b.listingStatus !== "active");
+          icon.dataset.alert = String(isOutOfService(b.live));
         }
       });
       marker.on("click", () => onSelect(b.id));

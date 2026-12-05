@@ -1,8 +1,9 @@
-import { Accessibility, Baby, DoorOpen, KeyRound, Lock, LockOpen, MessageCircleQuestion, Users, HelpCircle, Coins } from "lucide-react";
+import { Accessibility, Activity, AlertTriangle, Baby, DoorOpen, KeyRound, Lock, LockOpen, MessageCircleQuestion, Users, HelpCircle, Coins } from "lucide-react";
 import type { ReactNode } from "react";
 import { ACCESS_TYPE_LABELS, AMENITY_LABELS, type Amenity } from "@/domain/constants";
 import { codeFreshnessLabel, relativeDays } from "@/domain/freshness";
 import { currentDayIn, describeOpenStatus, openStatus } from "@/domain/hours";
+import { CHECKIN_LABELS, minutesAgo, WAIT_LABELS, type LiveStatus } from "@/domain/liveStatus";
 import type { BathroomSummary, PublicCode } from "@/domain/types";
 import type { Tone } from "@/ui/Badge";
 
@@ -16,6 +17,33 @@ export function openLabel(b: Pick<BathroomSummary, "hours" | "timezone" | "listi
   const s = openStatus(b.hours, b.timezone, now);
   const text = describeOpenStatus(s, currentDayIn(b.timezone, now));
   return { text, tone: s.state === "open" ? "good" : s.state === "closed" ? "warning" : "neutral" };
+}
+
+/** Live status badge, or null when nobody has checked in lately. */
+export function liveLabel(live: LiveStatus | null, now = new Date()): { text: string; tone: Tone; icon: ReactNode; detail: string } | null {
+  if (!live) return null;
+  const ago = minutesAgo(live.reportedAt, now);
+  const people = `${live.reporters} ${live.reporters === 1 ? "person" : "people"}`;
+  if (live.disputed)
+    return {
+      text: `Mixed reports · ${ago}`,
+      tone: "warning",
+      icon: <AlertTriangle className="size-3.5" aria-hidden />,
+      detail: `Recent check-ins disagree about whether it's usable. Latest ${ago}.`,
+    };
+  if (live.usable)
+    return {
+      text: `Working${live.wait ? ` · ${WAIT_LABELS[live.wait].toLowerCase()}` : ""} · ${ago}`,
+      tone: "good",
+      icon: <Activity className="size-3.5" aria-hidden />,
+      detail: `Reported working by ${people}, latest ${ago}.`,
+    };
+  return {
+    text: `${CHECKIN_LABELS[live.state]} · ${ago}`,
+    tone: live.state === "cleaning" || live.state === "no_access" ? "warning" : "danger",
+    icon: <AlertTriangle className="size-3.5" aria-hidden />,
+    detail: `Reported by ${people}, latest ${ago}.`,
+  };
 }
 
 export function accessLabel(b: Pick<BathroomSummary, "accessType" | "feeStatus">): { text: string; tone: Tone; icon: ReactNode } {

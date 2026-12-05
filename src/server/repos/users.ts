@@ -84,6 +84,7 @@ export async function updateProfile(user: SessionUser, input: { displayName?: st
  * Account deletion (documented in docs/POLICIES.md):
  *  - Removes personal information: the sign-in (email + password, via Supabase), display name, sessions, saved bathrooms.
  *  - Deletes the person's reviews (their personal writing) — aggregates update immediately.
+ *  - Deletes their live-status check-ins (they show where the person was, and when).
  *  - Keeps community facts (bathrooms, codes, code confirmations, amenity reports, edit history)
  *    attributed to "Former contributor" so the map stays useful.
  * Runs synchronously in one transaction; when this returns, it is done.
@@ -93,6 +94,7 @@ export async function deleteAccount(user: SessionUser) {
     await run("DELETE FROM sessions WHERE user_id = ?", user.id);
     await run("DELETE FROM saved_bathrooms WHERE user_id = ?", user.id);
     await run("DELETE FROM reviews WHERE user_id = ?", user.id);
+    await run("DELETE FROM status_checkins WHERE user_id = ?", user.id);
     await run(
       `UPDATE users SET email = NULL, display_name = 'Former contributor', role = 'member',
               deleted_at = ?, updated_at = ? WHERE id = ?`,

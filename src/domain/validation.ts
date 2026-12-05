@@ -16,6 +16,7 @@ import {
   VERIFY_FAIL_REASONS,
 } from "./constants";
 import { normalizeCodeInput } from "./codePolicy";
+import { CHECKIN_STATES, WAITS } from "./liveStatus";
 import { isValidTimezone, validateHours, type WeeklyHours } from "./hours";
 import { cleanLine, cleanMultiline } from "./text";
 
@@ -197,6 +198,11 @@ export const submitCodeSchema = z.object({
   acknowledged: z.literal(true, { error: "Confirm this code is for a bathroom people are allowed to use." }),
   /** The version the person saw when they typed a replacement (for honest feedback on races). */
   replacesVersionId: idSchema.nullable().optional(),
+});
+
+export const checkinSchema = z.object({
+  state: z.enum(CHECKIN_STATES),
+  wait: z.enum(WAITS).nullable().optional(),
 });
 
 export const verifyCodeSchema = z.object({

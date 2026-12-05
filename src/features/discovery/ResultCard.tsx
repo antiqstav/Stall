@@ -7,7 +7,7 @@ import { formatDistance } from "@/lib/format";
 import { Badge, SampleBadge } from "@/ui/Badge";
 import { CleanMeter } from "@/ui/Cleanliness";
 import { cx } from "@/ui/cx";
-import { accessLabel, codeLabel, feeLabel, knownAmenities, openLabel } from "../bathroom/labels";
+import { accessLabel, codeLabel, feeLabel, knownAmenities, liveLabel, openLabel } from "../bathroom/labels";
 
 export type DistanceInfo = { meters: number; from: "you" | "area"; areaName?: string } | null;
 
@@ -37,6 +37,7 @@ export function ResultCard({
   onHover?: (id: string | null) => void;
 }) {
   const open = openLabel(b);
+  const live = liveLabel(b.live);
   const access = accessLabel(b);
   const code = codeLabel(b);
   const fee = feeLabel(b);
@@ -93,6 +94,11 @@ export function ResultCard({
         </div>
       </div>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {live && (
+          <Badge tone={live.tone} icon={live.icon}>
+            {live.text}
+          </Badge>
+        )}
         <Badge tone={open.tone}>{open.text}</Badge>
         <Badge tone={access.tone} icon={access.icon}>
           {access.text}
