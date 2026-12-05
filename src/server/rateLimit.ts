@@ -1,13 +1,12 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { one, run } from "./db";
 import { tooMany } from "./errors";
 
 /**
- * In-memory sliding-window limiter. Adequate for a single server process; a
- * multi-instance deployment needs a shared store (documented in README).
+ * Fixed-window limiter stored in Postgres, so limits hold across server
+ * instances and restarts (serverless included).
  */
-const buckets = new Map<string, number[]>();
-
 export const LIMITS = {
   auth: { max: 10, windowMs: 10 * 60_000 },
   search: { max: 60, windowMs: 60_000 },
@@ -21,22 +20,32 @@ export const LIMITS = {
   demoReset: { max: 10, windowMs: 60 * 60_000 },
 } as const;
 
-export function rateLimit(kind: keyof typeof LIMITS, key: string) {
+let lastSweep = 0;
+
+export async function rateLimit(kind: keyof typeof LIMITS, key: string) {
   if (process.env.STALL_DISABLE_RATE_LIMIT === "1") return;
   const { max, windowMs } = LIMITS[kind];
-  const k = `${kind}:${key}`;
   const t = Date.now();
-  const hits = (buckets.get(k) ?? []).filter((x) => t - x < windowMs);
-  if (hits.length >= max) {
-    buckets.set(k, hits);
-    throw tooMany(Math.ceil((windowMs - (t - hits[0])) / 1000));
+  const windowStart = Math.floor(t / windowMs) * windowMs;
+  const row = await one<{ count: number }>(
+    `INSERT INTO rate_limits (bucket, key, window_start, count) VALUES (?, ?, ?, 1)
+     ON CONFLICT (bucket, key, window_start) DO UPDATE SET count = rate_limits.count + 1
+     RETURNING count`,
+    kind,
+    key,
+    windowStart,
+  );
+  if (t - lastSweep > 10 * 60_000) {
+    lastSweep = t;
+    await run("DELETE FROM rate_limits WHERE window_start < ?", t - 2 * 60 * 60_000);
   }
-  hits.push(t);
-  buckets.set(k, hits);
-  if (buckets.size > 50_000) buckets.clear();
+  if ((row?.count ?? 0) > max) throw tooMany(Math.ceil((windowStart + windowMs - t) / 1000));
 }
 
-/** Hashed client address so raw IPs never sit in memory keys or logs. */
+/**
+ * Hashed client address so raw IPs never sit in the database or logs.
+ * Trusts X-Forwarded-For: deploy behind a proxy that overwrites it (Vercel does).
+ */
 export function clientKey(req: Request): string {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "local";
   return createHash("sha256").update(ip).digest("hex").slice(0, 16);

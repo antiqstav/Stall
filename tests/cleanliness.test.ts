@@ -1,9 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { bestNearbyScore, cleanlinessEstimate, cleanlinessWord, parseSort, CLEAN_PRIOR_MEAN } from "@/domain/ranking";
 import { reviewSchema } from "@/domain/validation";
-import { migrate } from "@/server/db";
-import { MIGRATIONS } from "@/server/migrations";
+import { run } from "@/server/db";
 import * as Bathrooms from "@/app/api/bathrooms/route";
 import * as Review from "@/app/api/bathrooms/[id]/review/route";
 import { baseBathroom, ctx, freshDb, makeUser, req } from "./helpers";
@@ -46,37 +44,42 @@ describe("cleanliness rules", () => {
   });
 });
 
-describe("cleanliness migration", () => {
-  it("rescales existing 1–5 values onto 0–10", () => {
-    const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: false });
-    db.exec("CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
-    db.exec(MIGRATIONS[0].sql);
-    db.prepare("INSERT INTO schema_migrations VALUES (?, ?)").run(MIGRATIONS[0].id, "x");
-    const ins = db.prepare(
-      "INSERT INTO reviews (id, bathroom_id, user_id, overall, cleanliness, visit_date, created_at, updated_at) VALUES (?, 'b', ?, 4, ?, '2026-01-01', 'x', 'x')",
-    );
-    [1, 2, 3, 4, 5, null].forEach((c, i) => ins.run(`r${i}`, `u${i}`, c));
-    migrate(db);
-    const got = (db.prepare("SELECT cleanliness c FROM reviews ORDER BY id").all() as { c: number | null }[]).map((r) => r.c);
-    expect(got).toEqual([0, 3, 5, 8, 10, null]);
-    expect(() => db.prepare("UPDATE reviews SET cleanliness = 11 WHERE id = 'r0'").run()).toThrow();
+describe("cleanliness in the schema", () => {
+  beforeEach(async () => {
+    await freshDb();
+  });
+
+  it("the database itself rejects values outside 0–10", async () => {
+    const u = await makeUser();
+    const b = await body(await Bathrooms.POST(req("/api/bathrooms", { method: "POST", cookie: u.cookie, body: baseBathroom() }), none));
+    const ins = (c: number) =>
+      run(
+        "INSERT INTO reviews (id, bathroom_id, user_id, overall, cleanliness, visit_date, created_at, updated_at) VALUES (?, ?, ?, 4, ?, '2026-01-01', 'x', 'x')",
+        `r${c}`,
+        b.bathroom.id,
+        u.id,
+        c,
+      );
+    await expect(ins(10)).resolves.toBeTruthy();
+    await run("DELETE FROM reviews");
+    await expect(ins(11)).rejects.toThrow();
   });
 });
 
 describe("cleanliness through the API", () => {
-  beforeEach(() => {
-    freshDb();
+  beforeEach(async () => {
+    await freshDb();
   });
 
   it("averages cleanliness and ranks a cleaner place just up the street first", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const mk = async (name: string, lat: number) =>
       (await body(await Bathrooms.POST(req("/api/bathrooms", { method: "POST", cookie: u.cookie, body: baseBathroom({ venue: { name, category: "cafe", lat, lng: -74.006, timezone: "America/New_York" } }) }), none))).bathroom.id as string;
     const near = await mk("Corner Deli", 40.7128);
     const further = await mk("Library Annex", 40.7146); // ~200 m north
     const rate = (cookie: string, id: string, cleanliness: number) =>
       Review.PUT(req("/x", { method: "PUT", cookie, body: { overall: 3, cleanliness, visitDate: today } }), ctx(id));
-    const v = makeUser("Visitor");
+    const v = await makeUser("Visitor");
     await rate(u.cookie, near, 1);
     await rate(v.cookie, near, 2);
     await rate(u.cookie, further, 10);

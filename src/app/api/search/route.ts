@@ -8,12 +8,12 @@ import { searchVenues } from "@/server/repos/bathrooms";
 
 /** Searches Stall's own listings, then (if configured) an external geocoder for addresses and areas. */
 export const GET = route(async (req) => {
-  rateLimit("search", clientKey(req));
+  await rateLimit("search", clientKey(req));
   const url = new URL(req.url);
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
   if (q.length < 2) return json({ venues: [], places: [], geocoder: "skipped" });
   const bbox = parseBBox(url.searchParams.get("near"));
-  const venues: SearchResult[] = searchVenues(q).map((v) => ({
+  const venues: SearchResult[] = (await searchVenues(q)).map((v) => ({
     kind: "venue",
     id: v.id,
     title: v.label ? `${v.v_name} · ${v.label}` : v.v_name,

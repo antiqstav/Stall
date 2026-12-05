@@ -11,14 +11,14 @@ type Ctx = { params: Promise<{ id: string }> };
 /** Detail includes the current code when the policy allows; never cached. */
 export const GET = route<Ctx>(async (req, ctx) => {
   const id = idFromRef((await ctx.params).id);
-  return json(getDetail(id, getAuth(req).user));
+  return json(await getDetail(id, (await getAuth(req)).user));
 });
 
 export const PATCH = route<Ctx>(async (req, ctx) => {
-  const user = requireUser(req);
-  rateLimit("edit", user.id);
+  const user = await requireUser(req);
+  await rateLimit("edit", user.id);
   const id = idFromRef((await ctx.params).id);
   const input = await parseJson(req, editBathroomSchema);
-  const result = editBathroom(user, id, input);
-  return json({ ...result, bathroom: getDetail(id, user) });
+  const result = await editBathroom(user, id, input);
+  return json({ ...result, bathroom: await getDetail(id, user) });
 });

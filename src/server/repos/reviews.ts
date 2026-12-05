@@ -10,13 +10,13 @@ import { getMyReview, requireRow } from "./bathrooms";
  * (and visit date) instead of adding another. Moderation state is preserved:
  * editing never un-hides a review a moderator removed.
  */
-export function upsertReview(user: SessionUser, bathroomId: string, input: ReviewInput): { review: ReviewDTO; created: boolean } {
-  return tx(() => {
-    const row = requireRow(bathroomId);
+export async function upsertReview(user: SessionUser, bathroomId: string, input: ReviewInput): Promise<{ review: ReviewDTO; created: boolean }> {
+  return await tx(async () => {
+    const row = await requireRow(bathroomId);
     if (row.listing_status === "merged") throw badRequest("This listing was merged into another one. Rate that listing instead.");
     const t = nowIso();
-    const existed = !!one("SELECT 1 FROM reviews WHERE bathroom_id = ? AND user_id = ?", bathroomId, user.id);
-    run(
+    const existed = !!await one("SELECT 1 FROM reviews WHERE bathroom_id = ? AND user_id = ?", bathroomId, user.id);
+    await run(
       `INSERT INTO reviews (id, bathroom_id, user_id, overall, cleanliness, body, visit_date, obs_soap, obs_paper, obs_closed, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (bathroom_id, user_id) DO UPDATE SET
@@ -36,11 +36,11 @@ export function upsertReview(user: SessionUser, bathroomId: string, input: Revie
       t,
       t,
     );
-    return { review: getMyReview(bathroomId, user.id)!, created: !existed };
+    return { review: (await getMyReview(bathroomId, user.id))!, created: !existed };
   });
 }
 
 /** Authors can delete only their own review; the WHERE clause enforces it. */
-export function deleteReview(user: SessionUser, bathroomId: string): boolean {
-  return tx(() => run("DELETE FROM reviews WHERE bathroom_id = ? AND user_id = ?", bathroomId, user.id).changes > 0);
+export async function deleteReview(user: SessionUser, bathroomId: string): Promise<boolean> {
+  return await tx(async () => (await run("DELETE FROM reviews WHERE bathroom_id = ? AND user_id = ?", bathroomId, user.id)).changes > 0);
 }

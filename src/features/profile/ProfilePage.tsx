@@ -180,6 +180,13 @@ export function ProfilePage() {
           </Button>
         </form>
         {user.email && <p className="text-[14px] text-ink-2">Email: {user.email} <span className="text-ink-3">(private)</span></p>}
+        {!user.isDemo && (
+          <p>
+            <Link href="/account/password" className="text-[14.5px] font-semibold text-accent underline underline-offset-2">
+              Change password
+            </Link>
+          </p>
+        )}
         <div>
           <h3 className="font-semibold">Delete account</h3>
           <p className="text-[14px] text-ink-2 mt-1">

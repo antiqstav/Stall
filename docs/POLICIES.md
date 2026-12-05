@@ -88,7 +88,8 @@ Rules:
 
 ## Accounts and privacy
 
-- Passwords: at least 10 characters, stored as scrypt hashes. Sessions last 30 days [`SESSION_DAYS`]; only a hash of the session token is stored.
+- Sign-in is handled by **Supabase Auth**: Stall never sees or stores passwords. New accounts must confirm their email before signing in. Password reset links are single-use and expire after an hour; the reset form gives the same answer whether or not an account exists. Set the minimum password length to 10 in the Supabase dashboard.
+- Stall's own tables are not reachable with the public Supabase key (row-level security on, no grants); only the server, through its database connection, reads them.
 - **Your location never leaves your browser.** The server sees only the map area you are looking at.
-- **Account deletion** is immediate: email, password, display name, sessions, saved bathrooms and reviews are deleted. Bathrooms, codes, edits and verifications you contributed stay (they are shared community data) and are attributed to "Former contributor". Demo accounts can't be deleted.
-- There is no password reset and no email verification yet (no email provider is configured).
+- **Account deletion** is immediate: the Supabase sign-in (email + password) is deleted first, then display name, sessions, saved bathrooms and reviews are deleted. Bathrooms, codes, edits and verifications you contributed stay (they are shared community data) and are attributed to "Former contributor". Demo accounts can't be deleted.
+- Demo mode keeps one-tap shared demo accounts with server-side sessions [`SESSION_DAYS`]; these are labelled not secure.

@@ -5,11 +5,23 @@ import { DEFAULT_POLICY, type TrustPolicy } from "@/domain/policy";
 
 const intFrom = (def: number, min: number, max: number) =>
   z.coerce.number().int().min(min).max(max).optional().default(def);
+const optionalString = z
+  .string()
+  .optional()
+  .transform((v) => (v && v.trim() ? v.trim() : undefined));
 
 const envSchema = z.object({
   STALL_MODE: z.enum(["demo", "connected"]).default("demo"),
-  DATABASE_PATH: z.string().optional(),
-  APP_URL: z.url().optional(),
+  /** Postgres connection string (Supabase transaction pooler). Required in connected mode. */
+  DATABASE_URL: optionalString,
+  /** Where demo mode keeps its embedded Postgres (PGlite). ":memory:" for tests. */
+  PGLITE_DIR: optionalString,
+  NEXT_PUBLIC_SUPABASE_URL: optionalString,
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: optionalString,
+  SUPABASE_SECRET_KEY: optionalString,
+  /** "supabase" (connected default) or "local" (demo personas; tests). */
+  STALL_AUTH: z.enum(["supabase", "local"]).optional(),
+  APP_URL: optionalString.pipe(z.url().optional()),
   SESSION_DAYS: intFrom(30, 1, 365),
   GEOCODER: z.enum(["nominatim", "none"]).default("nominatim"),
   NOMINATIM_URL: z.url().default("https://nominatim.openstreetmap.org"),
@@ -25,7 +37,12 @@ const envSchema = z.object({
 
 export type AppConfig = {
   mode: "demo" | "connected";
-  databasePath: string;
+  auth: "supabase" | "local";
+  /** Set → Postgres over the network. Unset → embedded PGlite. */
+  databaseUrl: string | null;
+  /** PGlite data directory; null = in memory. */
+  pgliteDir: string | null;
+  supabase: { url: string; publishableKey: string; secretKey: string | null } | null;
   appUrl: string | null;
   sessionDays: number;
   geocoder: "nominatim" | "none";
@@ -45,11 +62,30 @@ export function getConfig(): AppConfig {
     throw new Error(`Stall configuration is invalid. Check your .env.local file:\n${problems}`);
   }
   const env = parsed.data;
-  const defaultDb = env.STALL_MODE === "demo" ? "data/stall-demo.sqlite" : "data/stall.sqlite";
-  const dbPath = env.DATABASE_PATH ?? defaultDb;
+  const auth = env.STALL_AUTH ?? (env.STALL_MODE === "connected" ? "supabase" : "local");
+  const supabase =
+    env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+      ? { url: env.NEXT_PUBLIC_SUPABASE_URL, publishableKey: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, secretKey: env.SUPABASE_SECRET_KEY ?? null }
+      : null;
+
+  if (env.STALL_MODE === "connected") {
+    const missing = [
+      !env.DATABASE_URL && env.STALL_AUTH !== "local" && "DATABASE_URL",
+      auth === "supabase" && !env.NEXT_PUBLIC_SUPABASE_URL && "NEXT_PUBLIC_SUPABASE_URL",
+      auth === "supabase" && !env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY && "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    ].filter(Boolean);
+    if (missing.length)
+      throw new Error(`Connected mode needs these in .env.local: ${missing.join(", ")}. See README → "Connect Supabase".`);
+  }
+  if (env.STALL_MODE === "demo" && auth === "supabase") throw new Error("Demo mode uses demo sign-in; remove STALL_AUTH=supabase.");
+
+  const pglite = env.PGLITE_DIR ?? (env.STALL_MODE === "demo" ? "data/pglite-demo" : "data/pglite");
   cached = {
     mode: env.STALL_MODE,
-    databasePath: dbPath === ":memory:" ? dbPath : path.resolve(/*turbopackIgnore: true*/ process.cwd(), dbPath),
+    auth,
+    databaseUrl: env.DATABASE_URL ?? null,
+    pgliteDir: pglite === ":memory:" ? null : path.resolve(/*turbopackIgnore: true*/ process.cwd(), pglite),
+    supabase,
     appUrl: env.APP_URL ?? null,
     sessionDays: env.SESSION_DAYS,
     geocoder: env.GEOCODER,

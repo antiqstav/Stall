@@ -1,12 +1,21 @@
 /**
- * Ordered schema migrations. Each runs once, inside a transaction, and is
- * recorded in `schema_migrations`. Never edit a migration that has shipped;
- * add a new one.
+ * Ordered Postgres schema migrations (Supabase in connected mode, PGlite in
+ * demo mode and tests). Each runs once, in a transaction, and is recorded in
+ * `schema_migrations`. Never edit a migration that has shipped; add a new one.
+ *
+ * Timestamps are ISO-8601 TEXT (UTC) so ordering and comparison stay simple
+ * and identical across both engines.
  */
 export type Migration = { id: string; sql: string };
 
 const CATEGORIES = "'cafe','restaurant','bar','library','park','shopping_center','store','transit','museum','hotel','community_center','office','standalone','other'";
 const AMENITIES = "'step_free_entry','accessible_stall','grab_bars','elevator_access','gender_neutral','single_user','changing_table','menstrual_products'";
+
+const TABLES = [
+  "users", "sessions", "venues", "bathrooms", "access_code_versions", "code_verifications",
+  "amenity_observations", "reviews", "saved_bathrooms", "edit_suggestions", "reports",
+  "moderation_actions", "rate_limits", "schema_migrations",
+];
 
 export const MIGRATIONS: Migration[] = [
   {
@@ -14,8 +23,7 @@ export const MIGRATIONS: Migration[] = [
     sql: `
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
-  email TEXT UNIQUE COLLATE NOCASE,
-  password_hash TEXT,
+  email TEXT,
   display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 40),
   avatar_hue INTEGER NOT NULL DEFAULT 150 CHECK (avatar_hue BETWEEN 0 AND 359),
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member','moderator')),
@@ -45,8 +53,8 @@ CREATE TABLE venues (
   region TEXT,
   postal_code TEXT,
   country_code TEXT,
-  lat REAL NOT NULL CHECK (lat BETWEEN -90 AND 90),
-  lng REAL NOT NULL CHECK (lng BETWEEN -180 AND 180),
+  lat DOUBLE PRECISION NOT NULL CHECK (lat BETWEEN -90 AND 90),
+  lng DOUBLE PRECISION NOT NULL CHECK (lng BETWEEN -180 AND 180),
   timezone TEXT NOT NULL,
   hours_json TEXT,
   hours_updated_at TEXT,
@@ -66,8 +74,8 @@ CREATE TABLE bathrooms (
   venue_id TEXT NOT NULL REFERENCES venues(id),
   label TEXT CHECK (label IS NULL OR length(label) <= 80),
   label_norm TEXT NOT NULL DEFAULT '',
-  lat REAL NOT NULL CHECK (lat BETWEEN -90 AND 90),
-  lng REAL NOT NULL CHECK (lng BETWEEN -180 AND 180),
+  lat DOUBLE PRECISION NOT NULL CHECK (lat BETWEEN -90 AND 90),
+  lng DOUBLE PRECISION NOT NULL CHECK (lng BETWEEN -180 AND 180),
   finding_instructions TEXT CHECK (finding_instructions IS NULL OR length(finding_instructions) <= 500),
   access_type TEXT NOT NULL DEFAULT 'unknown' CHECK (access_type IN ('public','customers_only','permission_required','unknown')),
   purchase_required TEXT NOT NULL DEFAULT 'unknown' CHECK (purchase_required IN ('yes','no','unknown')),
@@ -140,9 +148,9 @@ CREATE TABLE reviews (
   bathroom_id TEXT NOT NULL REFERENCES bathrooms(id),
   user_id TEXT NOT NULL REFERENCES users(id),
   overall INTEGER NOT NULL CHECK (overall BETWEEN 1 AND 5),
-  cleanliness INTEGER CHECK (cleanliness IS NULL OR cleanliness BETWEEN 1 AND 5),
+  cleanliness INTEGER CHECK (cleanliness IS NULL OR cleanliness BETWEEN 0 AND 10),
   body TEXT CHECK (body IS NULL OR length(body) <= 600),
-  visit_date TEXT NOT NULL CHECK (visit_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  visit_date TEXT NOT NULL CHECK (visit_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
   obs_soap TEXT CHECK (obs_soap IS NULL OR obs_soap IN ('yes','no')),
   obs_paper TEXT CHECK (obs_paper IS NULL OR obs_paper IN ('yes','no')),
   obs_closed INTEGER NOT NULL DEFAULT 0 CHECK (obs_closed IN (0,1)),
@@ -209,40 +217,36 @@ CREATE TABLE moderation_actions (
   created_at TEXT NOT NULL
 );
 CREATE INDEX moderation_actions_target ON moderation_actions(target_type, target_id);
+
+CREATE UNIQUE INDEX users_email_lower ON users (lower(email)) WHERE email IS NOT NULL;
+
+-- Fixed-window rate limits, shared by every server instance.
+CREATE TABLE rate_limits (
+  bucket TEXT NOT NULL,
+  key TEXT NOT NULL,
+  window_start BIGINT NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY (bucket, key, window_start)
+);
 `,
   },
   {
-    // Cleanliness moves from 1–5 stars to a 0–10 scale (0 = filthy, 10 = spotless).
-    // SQLite can't alter a CHECK constraint, so the table is rebuilt. Existing
-    // values map 1→0, 2→3, 3→5, 4→8, 5→10.
-    id: "0002_cleanliness_0_to_10",
+    // Supabase exposes the public schema through its REST API using the
+    // publishable key that every browser has. Stall only reaches these tables
+    // from its own server, so lock the API out completely: RLS on with no
+    // policies, and no grants for the API roles. (Harmless on PGlite, where
+    // those roles don't exist.)
+    id: "0002_lock_down_api_access",
     sql: `
-CREATE TABLE reviews_v2 (
-  id TEXT PRIMARY KEY,
-  bathroom_id TEXT NOT NULL REFERENCES bathrooms(id),
-  user_id TEXT NOT NULL REFERENCES users(id),
-  overall INTEGER NOT NULL CHECK (overall BETWEEN 1 AND 5),
-  cleanliness INTEGER CHECK (cleanliness IS NULL OR cleanliness BETWEEN 0 AND 10),
-  body TEXT CHECK (body IS NULL OR length(body) <= 600),
-  visit_date TEXT NOT NULL CHECK (visit_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
-  obs_soap TEXT CHECK (obs_soap IS NULL OR obs_soap IN ('yes','no')),
-  obs_paper TEXT CHECK (obs_paper IS NULL OR obs_paper IN ('yes','no')),
-  obs_closed INTEGER NOT NULL DEFAULT 0 CHECK (obs_closed IN (0,1)),
-  moderation_state TEXT NOT NULL DEFAULT 'visible' CHECK (moderation_state IN ('visible','hidden_pending_review','removed')),
-  is_sample INTEGER NOT NULL DEFAULT 0 CHECK (is_sample IN (0,1)),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  UNIQUE (bathroom_id, user_id)
-);
-INSERT INTO reviews_v2
-  SELECT id, bathroom_id, user_id, overall,
-         CASE cleanliness WHEN 1 THEN 0 WHEN 2 THEN 3 WHEN 3 THEN 5 WHEN 4 THEN 8 WHEN 5 THEN 10 ELSE NULL END,
-         body, visit_date, obs_soap, obs_paper, obs_closed, moderation_state, is_sample, created_at, updated_at
-    FROM reviews;
-DROP TABLE reviews;
-ALTER TABLE reviews_v2 RENAME TO reviews;
-CREATE INDEX reviews_bathroom ON reviews(bathroom_id, moderation_state, updated_at);
-CREATE INDEX reviews_user ON reviews(user_id);
+${TABLES.map((t) => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY;`).join("\n")}
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated';
+  END IF;
+END
+$$;
 `,
   },
 ];

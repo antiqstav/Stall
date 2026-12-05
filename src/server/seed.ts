@@ -1,10 +1,9 @@
 import "server-only";
-import type { DatabaseSync } from "node:sqlite";
 import type { Amenity } from "@/domain/constants";
 import { uniformWeek, type WeeklyHours } from "@/domain/hours";
 import { normalizeName } from "@/domain/text";
 import { getConfig } from "./config";
-import { getDb, newId, now, tx } from "./db";
+import { newId, now, one, run, tx } from "./db";
 
 /**
  * Synthetic demo dataset. Every venue name is invented, every row is flagged
@@ -364,13 +363,14 @@ function daysAgo(n: number, hourOffset = 0): string {
   return new Date(now().getTime() - n * 86_400_000 - hourOffset * 3_600_000).toISOString();
 }
 
-export function seedSampleData(db: DatabaseSync = getDb()) {
-  tx(() => {
-    const ins = (sql: string, ...p: (string | number | null)[]) => db.prepare(sql).run(...p);
+export async function seedSampleData() {
+  await tx(async () => {
+    const ins = run;
     const created = daysAgo(200);
-    const people = SAMPLE_PEOPLE.map((name, i) => {
+    const people: string[] = [];
+    for (const [i, name] of SAMPLE_PEOPLE.entries()) {
       const id = `sampleuser0${i}`;
-      ins(
+      await ins(
         "INSERT INTO users (id, display_name, avatar_hue, role, is_demo, is_sample, created_at, updated_at) VALUES (?, ?, ?, 'member', 1, 1, ?, ?)",
         id,
         name,
@@ -378,11 +378,11 @@ export function seedSampleData(db: DatabaseSync = getDb()) {
         created,
         created,
       );
-      return id;
-    });
+      people.push(id);
+    }
     for (const p of Object.values(DEMO_PERSONAS)) {
-      ins(
-        "INSERT OR IGNORE INTO users (id, display_name, avatar_hue, role, is_demo, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
+      await ins(
+        "INSERT INTO users (id, display_name, avatar_hue, role, is_demo, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?) ON CONFLICT DO NOTHING",
         p.id,
         p.displayName,
         p.role === "moderator" ? 280 : 150,
@@ -392,10 +392,10 @@ export function seedSampleData(db: DatabaseSync = getDb()) {
       );
     }
 
-    VENUES.forEach((v, vi) => {
+    for (const [vi, v] of VENUES.entries()) {
       const venueId = newId();
       const creator = people[vi % people.length];
-      ins(
+      await ins(
         `INSERT INTO venues (id, name, name_norm, category, address_line, locality, region, country_code, lat, lng, timezone,
                              hours_json, hours_updated_at, is_sample, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'Portland', 'OR', 'US', ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
@@ -413,11 +413,11 @@ export function seedSampleData(db: DatabaseSync = getDb()) {
         created,
         created,
       );
-      v.bathrooms.forEach((b, bi) => {
+      for (const [bi, b] of v.bathrooms.entries()) {
         const id = newId();
         const lat = v.lat + bi * 0.00012;
         const lng = v.lng + bi * 0.00008;
-        ins(
+        await ins(
           `INSERT INTO bathrooms (id, venue_id, label, label_norm, lat, lng, finding_instructions, access_type, purchase_required,
                                   fee_status, fee_amount_minor, fee_currency, fee_note, access_method, hours_json, details_confirmed_at,
                                   is_sample, created_by, created_at, updated_at)
@@ -443,7 +443,7 @@ export function seedSampleData(db: DatabaseSync = getDb()) {
           daysAgo(b.confirmedDaysAgo),
         );
         for (const [amenity, value] of Object.entries(b.amenities ?? {})) {
-          ins(
+          await ins(
             "INSERT INTO amenity_observations (id, bathroom_id, amenity, value, user_id, observed_at) VALUES (?, ?, ?, ?, ?, ?)",
             newId(),
             id,
@@ -455,7 +455,7 @@ export function seedSampleData(db: DatabaseSync = getDb()) {
         }
         if (b.code) {
           const vid = newId();
-          ins(
+          await ins(
             "INSERT INTO access_code_versions (id, bathroom_id, code, state, submitted_by, submitted_at) VALUES (?, ?, ?, 'current', ?, ?)",
             vid,
             id,
@@ -463,11 +463,11 @@ export function seedSampleData(db: DatabaseSync = getDb()) {
             creator,
             daysAgo(b.code.submittedDaysAgo),
           );
-          (b.code.workedBy ?? []).forEach((u, k) => {
-            if (people[u] === creator) return;
+          for (const [k, u] of (b.code.workedBy ?? []).entries()) {
+            if (people[u] === creator) continue;
             const at = daysAgo(Math.max(0, b.code!.submittedDaysAgo - 1 - k * 3), 2);
             const when = k === 0 && b.code!.submittedDaysAgo < 20 ? daysAgo(0, 3) : at;
-            ins(
+            await ins(
               "INSERT INTO code_verifications (id, code_version_id, user_id, outcome, created_at, updated_at) VALUES (?, ?, ?, 'worked', ?, ?)",
               newId(),
               vid,
@@ -475,10 +475,10 @@ export function seedSampleData(db: DatabaseSync = getDb()) {
               when,
               when,
             );
-          });
+          }
           for (const f of b.code.failedBy ?? []) {
             if (people[f.user] === creator) continue;
-            ins(
+            await ins(
               "INSERT INTO code_verifications (id, code_version_id, user_id, outcome, reason, created_at, updated_at) VALUES (?, ?, ?, 'failed', 'code_rejected', ?, ?)",
               newId(),
               vid,
@@ -490,7 +490,7 @@ export function seedSampleData(db: DatabaseSync = getDb()) {
         }
         for (const r of b.reviews ?? []) {
           const at = daysAgo(r.daysAgo);
-          ins(
+          await ins(
             `INSERT INTO reviews (id, bathroom_id, user_id, overall, cleanliness, body, visit_date, obs_soap, obs_paper, is_sample, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
             newId(),
@@ -506,16 +506,15 @@ export function seedSampleData(db: DatabaseSync = getDb()) {
             at,
           );
         }
-      });
-    });
+      }
+    }
   });
 }
 
 /** Wipe every table and reseed. Refuses to run outside demo mode. */
-export function resetDemoData() {
+export async function resetDemoData() {
   if (getConfig().mode !== "demo") throw new Error("Demo reset is only available in demo mode.");
-  const db = getDb();
-  tx(() => {
+  await tx(async () => {
     for (const table of [
       "moderation_actions",
       "reports",
@@ -529,17 +528,17 @@ export function resetDemoData() {
       "venues",
       "sessions",
       "users",
+      "rate_limits",
     ]) {
-      db.exec(`DELETE FROM ${table}`);
+      await run(`DELETE FROM ${table}`);
     }
   });
-  seedSampleData(db);
+  await seedSampleData();
 }
 
 /** In demo mode, seed an empty database on first use. Connected mode is never auto-seeded. */
-export function ensureDemoSeeded() {
+export async function ensureDemoSeeded() {
   if (getConfig().mode !== "demo") return;
-  const db = getDb();
-  const row = db.prepare("SELECT COUNT(*) n FROM venues").get() as { n: number };
-  if (row.n === 0) seedSampleData(db);
+  const row = await one<{ n: number }>("SELECT COUNT(*) n FROM venues");
+  if (!row?.n) await seedSampleData();
 }
