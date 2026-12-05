@@ -1,4 +1,5 @@
 "use client";
+import { VerifiedMark } from "@/ui/VerifiedMark";
 import Link from "next/link";
 import { Flag, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -156,7 +157,9 @@ function ReviewItem({ r, onChanged }: { r: ReviewDTO; onChanged: () => void }) {
         <Avatar name={r.author.displayName} hue={r.author.avatarHue} size={32} />
         <div className="flex-1 min-w-0">
           <p className="text-[14.5px] font-semibold text-ink truncate flex items-center gap-1.5">
-            {r.author.displayName} {r.isSample && <SampleBadge />}
+            <span className="truncate">{r.author.displayName}</span>
+            {r.author.verified && <VerifiedMark size={15} />}
+            {r.isSample && <SampleBadge />}
           </p>
           <p className="text-[12.5px] text-ink-3">
             Visited {formatDate(r.visitDate)}

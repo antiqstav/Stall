@@ -1,4 +1,5 @@
 "use client";
+import { VerifiedMark } from "@/ui/VerifiedMark";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -320,7 +321,12 @@ function Detail({
             <dt className="text-ink-3">Added</dt>
             <dd className="text-ink">
               {formatDate(b.createdAt)}
-              {b.createdBy && <> by {b.createdBy.displayName}</>}
+              {b.createdBy && (
+                <>
+                  {" "}by {b.createdBy.displayName}
+                  {b.createdBy.verified && <VerifiedMark size={14} className="ml-1 align-[-2px]" />}
+                </>
+              )}
             </dd>
             <dt className="text-ink-3">Details confirmed</dt>
             <dd className={cx(listingFresh.stale ? "text-warn font-medium" : "text-ink")}>

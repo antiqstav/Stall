@@ -77,6 +77,11 @@ export function getConfig(): AppConfig {
     if (missing.length)
       throw new Error(`Connected mode needs these in .env.local: ${missing.join(", ")}. See README → "Connect Supabase".`);
   }
+  // Never echo the value: a malformed URL is often just the password.
+  if (env.DATABASE_URL && !/^postgres(ql)?:\/\/[^@\s]+@[^@\s/]+/.test(env.DATABASE_URL))
+    throw new Error(
+      'DATABASE_URL must be the full connection string ("postgresql://postgres.<ref>:<password>@<host>:6543/postgres"), not just the password. Copy it from Supabase → Connect → Transaction pooler. If your password contains @ # / ? or %, URL-encode it or reset it to letters and numbers.',
+    );
   if (env.STALL_MODE === "demo" && auth === "supabase") throw new Error("Demo mode uses demo sign-in; remove STALL_AUTH=supabase.");
 
   const pglite = env.PGLITE_DIR ?? (env.STALL_MODE === "demo" ? "data/pglite-demo" : "data/pglite");

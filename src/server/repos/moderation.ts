@@ -5,7 +5,7 @@ import type { SessionUser } from "@/domain/types";
 import { all, newId, nowIso, one, run, tx } from "../db";
 import { badRequest, forbidden, notFound } from "../errors";
 import { applyPendingSuggestion } from "./contribute";
-import { toAuthor, type AuthorRow } from "./rows";
+import { AUTHOR_COLS, toAuthor, type AuthorRow } from "./rows";
 
 export function requireModerator(user: SessionUser) {
   // Role comes from the database via the session lookup, never from client input.
@@ -55,7 +55,7 @@ export async function queue(moderator: SessionUser) {
   }>("SELECT * FROM reports WHERE state = 'open' ORDER BY created_at ASC LIMIT 100");
 
   const items: QueueItem[] = await Promise.all(reports.map(async (r) => {
-    const reporter = (await one<AuthorRow>("SELECT id, display_name, avatar_hue, is_sample, deleted_at FROM users WHERE id = ?", r.reporter_id))!;
+    const reporter = (await one<AuthorRow>(`SELECT ${AUTHOR_COLS} FROM users WHERE id = ?`, r.reporter_id))!;
     const reporterContributions =
       (await one<{ n: number }>(
         `SELECT (SELECT COUNT(*) FROM bathrooms WHERE created_by = ?) + (SELECT COUNT(*) FROM reviews WHERE user_id = ?)
@@ -124,7 +124,7 @@ export async function queue(moderator: SessionUser) {
   )).map(async (e) => {
     const changes = JSON.parse(e.changes_json) as Record<string, unknown>;
     const pendingFields = JSON.parse(e.pending_fields_json) as string[];
-    const author = (await one<AuthorRow>("SELECT id, display_name, avatar_hue, is_sample, deleted_at FROM users WHERE id = ?", e.user_id))!;
+    const author = (await one<AuthorRow>(`SELECT ${AUTHOR_COLS} FROM users WHERE id = ?`, e.user_id))!;
     return {
       id: e.id,
       bathroomRef: bathroomRef(e.bathroom_id, e.name, e.label),

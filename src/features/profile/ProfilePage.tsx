@@ -1,11 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Bookmark, PlusCircle } from "lucide-react";
+import { Bookmark, MailCheck, PlusCircle } from "lucide-react";
 import type { BathroomSummary, ReviewDTO } from "@/domain/types";
 import { LIMITS } from "@/domain/constants";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { authMessage, sendVerifyLink } from "@/lib/supabaseBrowser";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Dialog } from "@/ui/Dialog";
@@ -13,6 +14,7 @@ import { TextField } from "@/ui/Field";
 import { Notice } from "@/ui/Notice";
 import { Stars } from "@/ui/Stars";
 import { useToast } from "@/ui/Toast";
+import { VerifiedMark } from "@/ui/VerifiedMark";
 import { useAuth } from "../auth/AuthProvider";
 import { ResultCard } from "../discovery/ResultCard";
 import { AppHeader } from "../shell/AppHeader";
@@ -81,7 +83,10 @@ export function ProfilePage() {
       <div className="flex items-center gap-4">
         <Avatar name={user.displayName} hue={user.avatarHue} size={64} />
         <div className="min-w-0">
-          <h1 className="text-[26px] font-extrabold tracking-tight truncate">{user.displayName}</h1>
+          <h1 className="text-[26px] font-extrabold tracking-tight flex items-center gap-1.5 min-w-0">
+            <span className="truncate">{user.displayName}</span>
+            {user.emailVerified && <VerifiedMark size={22} />}
+          </h1>
           {user.isDemo && <p className="text-[13.5px] font-semibold text-info">Demo account — shared and not secure</p>}
           {c && (
             <p className="text-ink-2">
@@ -91,6 +96,7 @@ export function ProfilePage() {
         </div>
       </div>
       {loadError && <Notice tone="danger" className="mt-4">{loadError}</Notice>}
+      {!user.isDemo && !user.emailVerified && user.email && <VerifyEmail email={user.email} />}
 
       {c && (
         <dl className="mt-5 grid grid-cols-3 sm:grid-cols-5 gap-2">
@@ -179,7 +185,18 @@ export function ProfilePage() {
             Save
           </Button>
         </form>
-        {user.email && <p className="text-[14px] text-ink-2">Email: {user.email} <span className="text-ink-3">(private)</span></p>}
+        {user.email && (
+          <p className="text-[14px] text-ink-2 flex items-center gap-1.5 flex-wrap">
+            Email: {user.email} <span className="text-ink-3">(private)</span>
+            {user.emailVerified ? (
+              <span className="inline-flex items-center gap-1 text-accent font-semibold">
+                <VerifiedMark size={15} /> Verified
+              </span>
+            ) : (
+              !user.isDemo && <span className="text-ink-3">· not verified yet</span>
+            )}
+          </p>
+        )}
         {!user.isDemo && (
           <p>
             <Link href="/account/password" className="text-[14.5px] font-semibold text-accent underline underline-offset-2">
@@ -201,6 +218,40 @@ export function ProfilePage() {
       </section>
       <DeleteDialog open={deleteOpen} onClose={() => setDeleteOpen(false)} />
     </Shell>
+  );
+}
+
+function VerifyEmail({ email }: { email: string }) {
+  const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
+  const [error, setError] = useState<string | null>(null);
+  async function send() {
+    setState("sending");
+    setError(null);
+    const { error } = await sendVerifyLink(email, "/profile");
+    if (error) {
+      setError(authMessage(error));
+      setState("idle");
+    } else setState("sent");
+  }
+  return (
+    <section id="verify" className="mt-5 scroll-mt-20 rounded-[var(--radius-md)] border border-line bg-surface p-4" aria-labelledby="verify-h">
+      <h2 id="verify-h" className="font-bold flex items-center gap-2">
+        <MailCheck className="size-5 text-accent" aria-hidden /> Verify your email
+      </h2>
+      <p className="text-[14px] text-ink-2 mt-1">
+        Everything works without it. Verifying adds a checkmark next to your name on reviews and listings, so others know a real person is behind them.
+      </p>
+      {error && <p className="mt-2 text-danger text-sm" role="alert">{error}</p>}
+      {state === "sent" ? (
+        <p className="mt-3 text-[14px] text-ink" role="status">
+          Sent to <strong>{email}</strong>. Open the link on this device. It can take a minute; check spam too.
+        </p>
+      ) : (
+        <Button className="mt-3" size="sm" variant="secondary" loading={state === "sending"} onClick={send}>
+          Send verification link
+        </Button>
+      )}
+    </section>
   );
 }
 

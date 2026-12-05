@@ -18,7 +18,7 @@ import type {
 import { getConfig } from "../config";
 import { all, now, one } from "../db";
 import { notFound } from "../errors";
-import { BATHROOM_SELECT, inList, parseHours, toAuthor, type AuthorRow, type BathroomRow } from "./rows";
+import { AUTHOR_COLS, BATHROOM_SELECT, inList, parseHours, toAuthor, type AuthorRow, type BathroomRow } from "./rows";
 
 type CodeVersionRow = {
   id: string;
@@ -286,16 +286,17 @@ type ReviewRow = {
   is_sample: number;
   created_at: string;
   updated_at: string;
-} & { a_display_name: string; a_avatar_hue: number; a_is_sample: number; a_deleted_at: string | null };
+} & { a_display_name: string; a_avatar_hue: number; a_is_sample: number; a_deleted_at: string | null; a_email_verified_at: string | null };
 
 export const REVIEW_SELECT = `
-  SELECT r.*, u.display_name a_display_name, u.avatar_hue a_avatar_hue, u.is_sample a_is_sample, u.deleted_at a_deleted_at
+  SELECT r.*, u.display_name a_display_name, u.avatar_hue a_avatar_hue, u.is_sample a_is_sample, u.deleted_at a_deleted_at,
+         u.email_verified_at a_email_verified_at
     FROM reviews r JOIN users u ON u.id = r.user_id`;
 
 export function toReviewDTO(r: ReviewRow, viewerId: string | null): ReviewDTO {
   return {
     id: r.id,
-    author: toAuthor({ id: r.user_id, display_name: r.a_display_name, avatar_hue: r.a_avatar_hue, is_sample: r.a_is_sample, deleted_at: r.a_deleted_at }),
+    author: toAuthor({ id: r.user_id, display_name: r.a_display_name, avatar_hue: r.a_avatar_hue, is_sample: r.a_is_sample, deleted_at: r.a_deleted_at, email_verified_at: r.a_email_verified_at }),
     overall: r.overall,
     cleanliness: r.cleanliness,
     body: r.body,
@@ -356,7 +357,7 @@ export async function getDetail(id: string, viewer: SessionUser | null): Promise
 
   const { reviews, nextCursor } = await listReviews(id, viewer?.id ?? null, null);
   const creator = row.created_by
-    ? await one<AuthorRow>("SELECT id, display_name, avatar_hue, is_sample, deleted_at FROM users WHERE id = ?", row.created_by)
+    ? await one<AuthorRow>(`SELECT ${AUTHOR_COLS} FROM users WHERE id = ?`, row.created_by)
     : undefined;
 
   const siblings = await all<{ id: string; label: string | null; access_method: BathroomRow["access_method"] }>(

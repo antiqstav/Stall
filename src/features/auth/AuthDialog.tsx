@@ -4,11 +4,12 @@ import { MailCheck } from "lucide-react";
 import type { MeResponse, SessionUser } from "@/domain/types";
 import { LIMITS } from "@/domain/constants";
 import { api, ApiError } from "@/lib/api";
-import { authMessage, authRedirect, supabaseBrowser } from "@/lib/supabaseBrowser";
+import { authMessage, authRedirect, sendVerifyLink, supabaseBrowser } from "@/lib/supabaseBrowser";
 import { Button } from "@/ui/Button";
 import { Dialog } from "@/ui/Dialog";
 import { TextField } from "@/ui/Field";
 import { Notice } from "@/ui/Notice";
+import { useToast } from "@/ui/Toast";
 import { cx } from "@/ui/cx";
 
 type AuthKind = "supabase" | "local" | null;
@@ -89,6 +90,7 @@ export function AccountForms({ onDone }: { onDone: (u: SessionUser) => void }) {
   const [fields, setFields] = useState<Record<string, string>>({});
   const [resent, setResent] = useState(false);
   const supabase = supabaseBrowser();
+  const toast = useToast();
 
   const go = (v: View) => {
     setView(v);
@@ -136,9 +138,15 @@ export function AccountForms({ onDone }: { onDone: (u: SessionUser) => void }) {
         });
         if (error) return setError(authMessage(error));
         if (data.session) {
+          // Use the app right away; verifying later adds a checkmark.
+          const sent = await sendVerifyLink(addr, here());
           const me = await loadMe();
-          if (me) return onDone(me);
+          if (me) {
+            toast(sent.error ? "Welcome to Stall! You can verify your email anytime from your profile." : "Welcome to Stall! We emailed you a link to verify your address — no rush.");
+            return onDone(me);
+          }
         }
+        // The Supabase project still requires confirmation before sign-in.
         setPassword("");
         go("check-email");
       } else if (view === "forgot") {
@@ -256,7 +264,7 @@ export function AccountForms({ onDone }: { onDone: (u: SessionUser) => void }) {
           autoComplete="email"
           inputMode="email"
           error={fields.email}
-          hint={view === "signup" ? "Private. Never shown publicly. We'll send a link to confirm it." : undefined}
+          hint={view === "signup" ? "Private. Never shown publicly. We'll email a link to verify it — you can start right away." : undefined}
           required
         />
         {view !== "forgot" && (

@@ -249,4 +249,15 @@ END
 $$;
 `,
   },
+  {
+    // People can use Stall before confirming their email; a confirmed email
+    // earns a public "verified" checkmark. Accounts that already exist were
+    // created while confirmation was required to sign in, so they count as
+    // verified. Demo and sample accounts never do.
+    id: "0003_email_verified",
+    sql: `
+ALTER TABLE users ADD COLUMN email_verified_at TEXT;
+UPDATE users SET email_verified_at = created_at WHERE email IS NOT NULL AND is_demo = 0 AND is_sample = 0 AND deleted_at IS NULL;
+`,
+  },
 ];

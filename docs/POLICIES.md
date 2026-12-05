@@ -88,7 +88,7 @@ Rules:
 
 ## Accounts and privacy
 
-- Sign-in is handled by **Supabase Auth**: Stall never sees or stores passwords. New accounts must confirm their email before signing in. Password reset links are single-use and expire after an hour; the reset form gives the same answer whether or not an account exists. Set the minimum password length to 10 in the Supabase dashboard.
+- Sign-in is handled by **Supabase Auth**: Stall never sees or stores passwords. People can use Stall immediately after signing up. Opening any link we email (the verify link, a password reset, an email change) proves they own the address and earns a **verified checkmark** shown next to their name on their profile, reviews and listings. The checkmark is a trust signal only; it unlocks nothing, and a changed email loses it until the new address is verified. Accounts created while confirmation was mandatory count as verified. Password reset links are single-use and expire after an hour; the reset form gives the same answer whether or not an account exists. Set the minimum password length to 10 in the Supabase dashboard.
 - Stall's own tables are not reachable with the public Supabase key (row-level security on, no grants); only the server, through its database connection, reads them.
 - **Your location never leaves your browser.** The server sees only the map area you are looking at.
 - **Account deletion** is immediate: the Supabase sign-in (email + password) is deleted first, then display name, sessions, saved bathrooms and reviews are deleted. Bathrooms, codes, edits and verifications you contributed stay (they are shared community data) and are attributed to "Former contributor". Demo accounts can't be deleted.
