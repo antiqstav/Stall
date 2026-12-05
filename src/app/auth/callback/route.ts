@@ -2,8 +2,8 @@ import { completeEmailLink } from "@/server/auth";
 import { route } from "@/server/http";
 
 /**
- * Landing point for Supabase email links (confirm sign-up, reset password,
- * change email). Exchanges the one-time code for a session cookie, then sends
+ * Landing point for Supabase email links (verify email, confirm sign-up,
+ * reset password, change email). A successful link marks the email verified. Exchanges the one-time code for a session cookie, then sends
  * the person on. Only same-site relative paths are allowed as `next`.
  */
 export const GET = route(async (req) => {
@@ -16,6 +16,7 @@ export const GET = route(async (req) => {
     type: url.searchParams.get("type"),
   });
   const dest = new URL(result.ok ? next : `/auth/link-expired`, url.origin);
-  if (result.ok && result.type === "signup") dest.searchParams.set("welcome", "1");
+  // Any link we sent proves the address; the app shows a "verified" toast.
+  if (result.ok && result.type !== "recovery") dest.searchParams.set("verified", "1");
   return new Response(null, { status: 303, headers: { Location: dest.toString(), "Cache-Control": "no-store" } });
 });

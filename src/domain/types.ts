@@ -90,7 +90,7 @@ export type PublicCode = {
   visible: boolean;
 };
 
-export type PublicAuthor = { id: string; displayName: string; avatarHue: number; isSample: boolean; isFormer: boolean };
+export type PublicAuthor = { id: string; displayName: string; avatarHue: number; isSample: boolean; isFormer: boolean; verified: boolean };
 
 export type ReviewDTO = {
   id: string;
@@ -151,6 +151,8 @@ export type SessionUser = {
   role: Role;
   isDemo: boolean;
   email: string | null;
+  /** Confirmed their email through a link we sent. Shown as a public checkmark. */
+  emailVerified: boolean;
 };
 
 export type MeResponse = { user: SessionUser | null; mode: "demo" | "connected"; auth: "supabase" | "local"; geocoder: string | null };

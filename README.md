@@ -11,7 +11,7 @@ honest signal of how recently that code worked.
 - **Add a bathroom:** a ~1 minute, 4-step flow; the draft survives reloads and sign-in, duplicates nearby are flagged, and submit is idempotent.
 - **Reviews:** one per person per bathroom (editing replaces it), with stars plus an optional 0–10 cleanliness slider; aggregates computed from live rows.
 - **Ranking:** "Closest & cleanest" (default) blends distance and cleanliness; also "Nearest" and Bayesian "Top rated". See [docs/POLICIES.md](docs/POLICIES.md).
-- **Accounts:** Supabase Auth with email confirmation, password reset and change password.
+- **Accounts:** Supabase Auth. People can use Stall right after signing up; confirming their email adds a public **verified checkmark** on their name. Password reset and change password included.
 - **Profile:** saved bathrooms, your contributions, display name, account deletion.
 - **Moderation:** report queue, pending edit review, status changes, code withdrawal, duplicate merge, audit log (which never contains code values).
 - **Policy pages:** `/privacy`, `/guidelines`, `/about`.
@@ -22,7 +22,7 @@ honest signal of how recently that code worked.
 |---|---|---|
 | Data | Fictional sample venues in downtown Portland, every one badged **Sample** | Empty database; real contributions only |
 | Database | Embedded Postgres (PGlite) in `data/pglite-demo`, created and seeded automatically | Supabase Postgres (`DATABASE_URL`) |
-| Sign-in | One-tap **demo member** / **demo moderator** (labelled not secure) | Supabase Auth: email + password, email confirmation, password reset; demo sign-in returns 403 |
+| Sign-in | One-tap **demo member** / **demo moderator** (labelled not secure) | Supabase Auth: email + password, optional email verification (checkmark), password reset; demo sign-in returns 403 |
 | Controls | "Demo mode" banner with **Reset demo** | None |
 
 Sample data is invented. No codes or reviews are attributed to real businesses.
@@ -51,14 +51,14 @@ To configure, copy `.env.example` to `.env.local` and edit. All values are optio
 1. Create a Supabase project. In `.env.local` fill in `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `DATABASE_URL` (the **Transaction pooler** string from the dashboard's **Connect** button, port 6543, with your database password). `.env.example` says where each one lives. Never commit `.env.local`.
 2. Set `STALL_MODE=connected`.
 3. In the Supabase dashboard, **Authentication → URL Configuration**: set **Site URL** to `http://localhost:3000` (your real domain later) and add `http://localhost:3000/auth/callback` to **Redirect URLs**.
-4. **Authentication → Sign In / Providers → Email**: keep **Confirm email** on and set the minimum password length to 10.
+4. **Authentication → Sign In / Providers → Email**: turn **Confirm email** **off** (Stall lets people in right away and sends its own verify link; opening it adds the checkmark) and set the minimum password length to 10. Optionally, in **Authentication → Emails → Magic Link**, change the subject to something like "Verify your email for Stall", since that template carries the verify link.
 5. Start the app. Stall creates its tables on first start (migrations in `src/server/migrations`) and locks them so the public key can't read them.
 
 ```powershell
 npm run dev
 ```
 
-6. Create an account in the app, confirm it from the email, then make yourself a moderator:
+6. Create an account in the app (optionally verify it from the email), then make yourself a moderator:
 
 ```powershell
 node --env-file=.env.local scripts/set-role.mjs you@example.org moderator
@@ -99,7 +99,7 @@ Not deployed. Before you deploy, know these constraints:
 
 ## Known limitations
 
-- The Supabase sign-up, confirm and reset flows are not covered by automated tests (they need a live project); test them by hand after connecting.
+- The Supabase sign-up, verify-email and reset flows are not covered by automated tests (they need a live project); test them by hand after connecting.
 - No OAuth / social sign-in.
 - No photo uploads.
 - Moderation is a single queue; there is no appeals flow, notifications or moderator-to-user messaging.

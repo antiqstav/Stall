@@ -76,13 +76,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, [auth, refresh]);
 
-  // Arrived from a confirmation link.
+  // Arrived from a verification link.
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.get("welcome") !== "1") return;
-    url.searchParams.delete("welcome");
+    if (url.searchParams.get("verified") !== "1") return;
+    url.searchParams.delete("verified");
     window.history.replaceState(null, "", url.pathname + url.search + url.hash);
-    toast("Email confirmed. You're signed in — welcome to Stall.");
+    toast("Email verified. Your checkmark is on.");
   }, [toast]);
 
   const requireUser = useCallback((reason?: string) => {

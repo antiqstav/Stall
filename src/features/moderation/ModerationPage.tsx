@@ -1,4 +1,5 @@
 "use client";
+import { VerifiedMark } from "@/ui/VerifiedMark";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { REPORT_REASON_LABELS, type ReportReason } from "@/domain/constants";
@@ -13,7 +14,7 @@ import { useToast } from "@/ui/Toast";
 import { useAuth } from "../auth/AuthProvider";
 import { AppHeader } from "../shell/AppHeader";
 
-type Author = { displayName: string; isSample: boolean };
+type Author = { displayName: string; isSample: boolean; verified?: boolean };
 type ReportItem = {
   id: string;
   targetType: "bathroom" | "review" | "code";
@@ -157,7 +158,8 @@ export function ModerationPage() {
                     <pre className="mt-2 text-[12.5px] bg-surface-2 rounded-md p-2 whitespace-pre-wrap">{JSON.stringify(e.pending, null, 1)}</pre>
                     {e.note && <p className="mt-1 text-[14px] text-ink-2">Note: {e.note}</p>}
                     <p className="text-[12.5px] text-ink-3 mt-1">
-                      By {e.author.displayName} · {formatDate(e.createdAt)}
+                      By {e.author.displayName}
+                      {e.author.verified && <VerifiedMark size={13} className="ml-1 align-[-2px]" />} · {formatDate(e.createdAt)}
                     </p>
                     <div className="mt-3 flex gap-2">
                       <Button size="sm" onClick={() => setAction({ action: "apply_edit", targetId: e.id, title: "Apply this edit" })}>

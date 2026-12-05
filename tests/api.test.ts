@@ -13,7 +13,7 @@ import * as Me from "@/app/api/me/route";
 import * as DemoReset from "@/app/api/demo/reset/route";
 import * as DemoAuth from "@/app/api/auth/demo/route";
 import { setClockForTests } from "@/server/db";
-import { cleanDisplayName } from "@/server/auth";
+import { cleanDisplayName, markEmailVerified } from "@/server/auth";
 import type { BathroomDetail } from "@/domain/types";
 
 const body = async (r: Response) => r.json();
@@ -306,6 +306,31 @@ describe("saved bathrooms and accounts", () => {
     expect(cleanDisplayName("x".repeat(80), null)).toHaveLength(40);
   });
 
+  it("unverified people can contribute; verifying adds a public checkmark", async () => {
+    const u = await makeUser("Newcomer");
+    const { res, data } = await create(u.cookie);
+    expect(res.status).toBe(201);
+    const id = data.bathroom.id;
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await Review.PUT(req("/x", { method: "PUT", cookie: u.cookie, body: { overall: 4, visitDate: today } }), ctx(id))).status).toBe(201);
+
+    const meBefore = await body(await Me.GET(req("/x", { cookie: u.cookie }), none));
+    expect(meBefore.user.emailVerified).toBe(false);
+    let d: BathroomDetail = await body(await Bathroom.GET(req("/x"), ctx(id)));
+    expect(d.createdBy?.verified).toBe(false);
+    expect(d.reviews[0].author.verified).toBe(false);
+
+    await markEmailVerified(u.id);
+    const first = (await one<{ email_verified_at: string }>("SELECT email_verified_at FROM users WHERE id = ?", u.id))!.email_verified_at;
+    await markEmailVerified(u.id); // opening another link keeps the original time
+    expect((await one<{ email_verified_at: string }>("SELECT email_verified_at FROM users WHERE id = ?", u.id))!.email_verified_at).toBe(first);
+
+    expect((await body(await Me.GET(req("/x", { cookie: u.cookie }), none))).user.emailVerified).toBe(true);
+    d = await body(await Bathroom.GET(req("/x"), ctx(id)));
+    expect(d.createdBy?.verified).toBe(true);
+    expect(d.reviews[0].author.verified).toBe(true);
+  });
+
   it("account deletion removes personal data and reviews but keeps community facts", async () => {
     const leaver = await makeUser("Leaver");
     const cookie = leaver.cookie;
@@ -319,6 +344,7 @@ describe("saved bathrooms and accounts", () => {
     const d: BathroomDetail = await body(await Bathroom.GET(req("/x"), ctx(data.bathroom.id)));
     expect(d.rating.count).toBe(0);
     expect(d.createdBy?.displayName).toBe("Former contributor");
+    expect(d.createdBy?.verified).toBe(false);
     expect((await Me.GET(req("/x", { cookie }), none)).status).toBe(200);
     expect((await body(await Me.GET(req("/x", { cookie }), none))).user).toBeNull();
   });

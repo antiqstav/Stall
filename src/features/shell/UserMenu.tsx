@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { VerifiedMark } from "@/ui/VerifiedMark";
 import { useEffect, useRef, useState } from "react";
 import { Bookmark, LogOut, Shield, User } from "lucide-react";
 import { Avatar } from "@/ui/Avatar";
@@ -53,7 +54,15 @@ export function UserMenu() {
       {open && (
         <div role="menu" className="fade-in absolute right-0 mt-2 w-60 rounded-[var(--radius-lg)] bg-surface shadow-lg border border-line p-1.5 z-[1000]">
           <div className="px-3 py-2 border-b border-line mb-1">
-            <p className="font-semibold text-ink truncate">{user.displayName}</p>
+            <p className="font-semibold text-ink flex items-center gap-1 min-w-0">
+              <span className="truncate">{user.displayName}</span>
+              {user.emailVerified && <VerifiedMark />}
+            </p>
+            {!user.isDemo && !user.emailVerified && (
+              <Link href="/profile#verify" className="text-xs text-ink-3 underline underline-offset-2" onClick={() => setOpen(false)}>
+                Verify your email
+              </Link>
+            )}
             {user.isDemo && <p className="text-xs text-info font-semibold">Demo account</p>}
           </div>
           <Link role="menuitem" href="/profile" className={item} onClick={() => setOpen(false)}>

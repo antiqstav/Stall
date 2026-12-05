@@ -72,11 +72,11 @@ function queueCookie(header: string) {
 
 /* ---------------- Profiles ---------------- */
 
-type UserRow = { id: string; display_name: string; avatar_hue: number; role: Role; is_demo: number; email: string | null; deleted_at?: string | null };
-const USER_COLS = "id, display_name, avatar_hue, role, is_demo, email, deleted_at";
+type UserRow = { id: string; display_name: string; avatar_hue: number; role: Role; is_demo: number; email: string | null; email_verified_at?: string | null; deleted_at?: string | null };
+const USER_COLS = "id, display_name, avatar_hue, role, is_demo, email, email_verified_at, deleted_at";
 
 export function toSessionUser(r: UserRow): SessionUser {
-  return { id: r.id, displayName: r.display_name, avatarHue: r.avatar_hue, role: r.role, isDemo: !!r.is_demo, email: r.email };
+  return { id: r.id, displayName: r.display_name, avatarHue: r.avatar_hue, role: r.role, isDemo: !!r.is_demo, email: r.email, emailVerified: !!r.email_verified_at };
 }
 
 export function cleanDisplayName(raw: unknown, email: string | null): string {
@@ -132,8 +132,10 @@ async function ensureProfile(id: string, email: string | null, meta: Record<stri
   }
   if (row.deleted_at) return null;
   if (email && row.email !== email) {
-    await run("UPDATE users SET email = ?, updated_at = ? WHERE id = ?", email, nowIso(), id);
+    // A new address isn't verified until its own link is opened.
+    await run("UPDATE users SET email = ?, email_verified_at = NULL, updated_at = ? WHERE id = ?", email, nowIso(), id);
     row.email = email;
+    row.email_verified_at = null;
   }
   return row;
 }
@@ -219,7 +221,7 @@ async function localAuth(req: Request): Promise<AuthState> {
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) return { user: null, expired: false };
   const row = await one<UserRow & { expires_at: string; last_seen_at: string }>(
-    `SELECT u.id, u.display_name, u.avatar_hue, u.role, u.is_demo, u.email, u.deleted_at, s.expires_at, s.last_seen_at
+    `SELECT u.id, u.display_name, u.avatar_hue, u.role, u.is_demo, u.email, u.email_verified_at, u.deleted_at, s.expires_at, s.last_seen_at
        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
     hashToken(token),
   );
@@ -266,6 +268,17 @@ export async function requireUser(req: Request): Promise<SessionUser> {
 type EmailOtpType = "signup" | "recovery" | "email_change" | "email" | "invite" | "magiclink";
 const OTP_TYPES: EmailOtpType[] = ["signup", "recovery", "email_change", "email", "invite", "magiclink"];
 
+/**
+ * Opening a link we emailed proves the person controls that address, so every
+ * successful link (sign-up confirmation, verify link, password reset, email
+ * change) marks the account verified.
+ */
+export async function markEmailVerified(userId: string) {
+  await run("UPDATE users SET email_verified_at = coalesce(email_verified_at, ?), updated_at = ? WHERE id = ?", nowIso(), nowIso(), userId);
+}
+
+type LinkUser = { id: string; email?: string | null; user_metadata?: Record<string, unknown> } | null | undefined;
+
 /** Completes a Supabase email link (PKCE `code`, or `token_hash` + `type`). */
 export async function completeEmailLink(
   req: Request,
@@ -273,16 +286,30 @@ export async function completeEmailLink(
 ): Promise<{ ok: boolean; type: string | null }> {
   if (getConfig().auth !== "supabase") return { ok: false, type: null };
   const supabase = await supabaseServerClient(req);
+  let user: LinkUser = null;
+  let type: string | null = null;
   if (p.code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(p.code);
-    if (error) log.info("auth_code_exchange_failed", { status: error.status });
-    return { ok: !error, type: p.type };
+    const { data, error } = await supabase.auth.exchangeCodeForSession(p.code);
+    if (error) {
+      log.info("auth_code_exchange_failed", { status: error.status });
+      return { ok: false, type: p.type };
+    }
+    user = data.user;
+    type = p.type;
+  } else {
+    const otpType = OTP_TYPES.find((t) => t === p.type);
+    if (!p.tokenHash || !otpType) return { ok: false, type: null };
+    const { data, error } = await supabase.auth.verifyOtp({ token_hash: p.tokenHash, type: otpType });
+    if (error) {
+      log.info("auth_otp_verify_failed", { status: error.status });
+      return { ok: false, type: otpType };
+    }
+    user = data.user;
+    type = otpType;
   }
-  const type = OTP_TYPES.find((t) => t === p.type);
-  if (p.tokenHash && type) {
-    const { error } = await supabase.auth.verifyOtp({ token_hash: p.tokenHash, type });
-    if (error) log.info("auth_otp_verify_failed", { status: error.status });
-    return { ok: !error, type };
+  if (user?.id) {
+    await ensureProfile(user.id, user.email ?? null, user.user_metadata);
+    await markEmailVerified(user.id);
   }
-  return { ok: false, type: null };
+  return { ok: true, type };
 }

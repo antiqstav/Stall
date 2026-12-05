@@ -67,7 +67,8 @@ export function inList(ids: string[]): { sql: string; params: SqlValue[] } {
   return { sql: `(${placeholders(Math.max(ids.length, 1))})`, params: ids.length ? ids : [""] };
 }
 
-export type AuthorRow = { id: string; display_name: string; avatar_hue: number; is_sample: number; deleted_at: string | null };
+export type AuthorRow = { id: string; display_name: string; avatar_hue: number; is_sample: number; deleted_at: string | null; email_verified_at?: string | null };
+export const AUTHOR_COLS = "id, display_name, avatar_hue, is_sample, deleted_at, email_verified_at";
 export function toAuthor(r: AuthorRow): PublicAuthor {
   return {
     id: r.deleted_at ? "former" : r.id,
@@ -75,5 +76,6 @@ export function toAuthor(r: AuthorRow): PublicAuthor {
     avatarHue: r.avatar_hue,
     isSample: !!r.is_sample,
     isFormer: !!r.deleted_at,
+    verified: !r.deleted_at && !!r.email_verified_at,
   };
 }

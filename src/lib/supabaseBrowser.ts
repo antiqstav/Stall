@@ -33,7 +33,19 @@ export function authMessage(err: { message?: string; code?: string; status?: num
   if (code === "over_email_send_rate_limit" || code === "over_request_rate_limit" || err?.status === 429)
     return "Too many attempts. Please wait a minute and try again.";
   if (code === "email_address_invalid" || msg.includes("invalid email")) return "Enter a valid email address.";
+  if (code === "user_already_exists" || msg.includes("already registered")) return "An account with that email already exists. Try signing in instead.";
   if (code === "signup_disabled") return "New sign-ups are paused right now.";
   if (msg.includes("fetch") || msg.includes("network")) return "You seem to be offline. Check your connection and try again.";
   return "Something went wrong. Please try again.";
+}
+
+/**
+ * Emails a one-time link that proves the person owns their address. Opening it
+ * (on this device) marks the account verified. Never creates an account.
+ */
+export async function sendVerifyLink(email: string, next: string) {
+  const sb = supabaseBrowser();
+  if (!sb) return { error: { message: "not configured" } };
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: authRedirect(next) } });
+  return { error };
 }

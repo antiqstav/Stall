@@ -27,7 +27,7 @@ export default function Page() {
       <ul>
         <li>An account needs an email, a password and a display name. Your email is private and never shown to other people.</li>
         <li>Sign-in is provided by Supabase Auth. Stall never sees your password; Supabase stores it as a salted hash. Sessions use secure, HTTP-only cookies.</li>
-        <li>We email you only to confirm your address and, if you ask, to reset your password.</li>
+        <li>We email you only to verify your address and, if you ask, to reset your password. Verifying is optional; it adds a checkmark next to your name. Others see the checkmark, never your email.</li>
         <li>Your display name appears on reviews and listings you added. Your full contribution history is visible only to you.</li>
       </ul>
       <h2 id="deletion">Deleting your account</h2>
