@@ -29,25 +29,29 @@ const DEFAULT_CENTER: LatLng = (() => {
   return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : { lat: 45.5205, lng: -122.679 };
 })();
 const DEFAULT_ZOOM = 15;
+/** An IP-based area is only city-level, so start wider. */
+const APPROX_ZOOM = 13;
 const VIEW_KEY = "stall:view";
 
 type ListState = { status: "idle" | "loading" | "ok" | "error"; results: BathroomSummary[]; total: number; truncated: boolean; tooWide: boolean; error?: string };
 type LocStatus = "idle" | "locating" | "ok" | "denied" | "unavailable";
 
-export function DiscoveryApp() {
+/** `approx`: the visitor's rough area from the host's IP lookup, if any. */
+export function DiscoveryApp({ approx = null }: { approx?: LatLng | null }) {
   const isDesktop = useIsDesktop();
   const router = useRouter();
   const wide = useMediaQuery("(min-width: 1280px)");
   const { mode } = useAuth();
   const [initialView] = useState(() => {
-    if (typeof window === "undefined") return { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM };
+    const fallback = approx ? { center: approx, zoom: APPROX_ZOOM } : { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM };
+    if (typeof window === "undefined") return fallback;
     try {
       const v = JSON.parse(sessionStorage.getItem(VIEW_KEY) ?? "null");
       if (v && Number.isFinite(v.lat)) return { center: { lat: v.lat, lng: v.lng }, zoom: v.zoom };
     } catch {
       /* ignore */
     }
-    return { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM };
+    return fallback;
   });
   const [list, setList] = useState<ListState>({ status: "idle", results: [], total: 0, truncated: false, tooWide: false });
   const [searched, setSearched] = useState<BBox | null>(null);

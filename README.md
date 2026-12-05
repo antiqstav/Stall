@@ -85,7 +85,7 @@ Supabase's built-in email sender is rate-limited to a handful of messages per ho
 - **Permissions are enforced on the server** in route handlers and repositories (`src/server/repos`); the UI only mirrors them.
 - **Domain logic** (code lifecycle, opening hours, ranking, validation) is pure TypeScript in `src/domain`, shared by client and server and unit-tested.
 - **Maps:** Leaflet + OpenStreetMap tiles, clustered with supercluster. **Place search:** OpenStreetMap Nominatim, proxied by the server (throttled to 1 req/s, cached), so the browser never calls it directly.
-- **Location privacy:** the user's position stays in the browser. The server receives only the visible map area; distance is computed client-side.
+- **Location privacy:** the user's position stays in the browser. The server receives only the visible map area; distance is computed client-side. The map opens at the host's IP-based rough area (Vercel headers) when available, otherwise at `NEXT_PUBLIC_DEFAULT_CENTER`.
 
 ## Deploying
 
