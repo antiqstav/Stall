@@ -146,7 +146,8 @@ export function AccountForms({ onDone }: { onDone: (u: SessionUser) => void }) {
             return onDone(me);
           }
         }
-        // The Supabase project still requires confirmation before sign-in.
+        // No session: the email already has an account (Supabase sends nothing
+        // then), or the project still requires confirmation before sign-in.
         setPassword("");
         go("check-email");
       } else if (view === "forgot") {
@@ -171,34 +172,43 @@ export function AccountForms({ onDone }: { onDone: (u: SessionUser) => void }) {
     else setResent(true);
   }
 
-  if (view === "check-email" || view === "reset-sent") {
+  if (view === "check-email") {
+    // Reached when sign-up didn't start a session. Usually the email already
+    // has an account, and then no email is sent, so lead with signing in.
+    return (
+      <div className="space-y-3 text-center py-2" role="status">
+        <MailCheck className="size-10 text-accent mx-auto" aria-hidden />
+        <p className="text-[17px] font-bold text-ink">You may already have an account</p>
+        <p className="text-[14.5px] text-ink-2">
+          If <strong className="text-ink">{email.trim()}</strong> already has a Stall account, sign in instead. No email is sent in
+          that case.
+        </p>
+        <Button className="w-full" onClick={() => go("signin")}>
+          Sign in
+        </Button>
+        <p className="text-[13.5px] text-ink-3">
+          New here? Check your inbox (and spam) for a confirmation link, open it on any device, then sign in. Whatever you were
+          doing is saved.
+        </p>
+        <button
+          type="button"
+          className="block mx-auto text-[14px] font-semibold text-accent underline underline-offset-2 py-1"
+          onClick={() => go("forgot")}
+        >
+          Forgot your password?
+        </button>
+      </div>
+    );
+  }
+
+  if (view === "reset-sent") {
     return (
       <div className="space-y-3 text-center py-2" role="status">
         <MailCheck className="size-10 text-accent mx-auto" aria-hidden />
         <p className="text-[17px] font-bold text-ink">Check your email</p>
         <p className="text-[14.5px] text-ink-2">
-          {view === "check-email" ? (
-            <>
-              We sent a confirmation link to <strong className="text-ink">{email.trim()}</strong>. Open it on any device, then sign in
-              here. Whatever you were doing is saved.
-            </>
-          ) : (
-            <>If an account exists for that email, a link to set a new password is on its way. It works once and expires in an hour.</>
-          )}
+          If an account exists for that email, a link to set a new password is on its way. It works once and expires in an hour.
         </p>
-        {error && (
-          <Notice tone="danger" role="alert">
-            {error}
-          </Notice>
-        )}
-        {view === "check-email" &&
-          (resent ? (
-            <p className="text-[13.5px] text-ink-3">Sent again. It can take a minute; check spam too.</p>
-          ) : (
-            <Button variant="secondary" size="sm" loading={busy} onClick={resend}>
-              Resend the link
-            </Button>
-          ))}
         <button type="button" className="block mx-auto text-[14px] font-semibold text-accent underline underline-offset-2 py-1" onClick={() => go("signin")}>
           Back to sign in
         </button>
