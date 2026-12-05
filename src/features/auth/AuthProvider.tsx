@@ -1,0 +1,117 @@
+"use client";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import type { MeResponse, SessionUser } from "@/domain/types";
+import { api, ApiError } from "@/lib/api";
+import { useToast } from "@/ui/Toast";
+import { useLatest } from "@/lib/useLatest";
+import { AuthDialog } from "./AuthDialog";
+
+export class AuthCancelled extends Error {
+  constructor() {
+    super("Sign-in cancelled");
+  }
+}
+
+type AuthCtx = {
+  user: SessionUser | null;
+  mode: "demo" | "connected" | null;
+  geocoder: string | null;
+  loading: boolean;
+  refresh: () => Promise<void>;
+  setUser: (u: SessionUser | null) => void;
+  signOut: () => Promise<void>;
+  /** Opens the sign-in dialog if needed. Resolves to the user, or null if cancelled. Page state is untouched. */
+  requireUser: (reason?: string) => Promise<SessionUser | null>;
+  /**
+   * Run an authenticated action. Signs in first if needed, and if the session
+   * expired mid-way, asks the person to sign in again and retries once with
+   * the same input (requests carry idempotency keys, so retries are safe).
+   */
+  withAuth: <T>(fn: () => Promise<T>, reason?: string) => Promise<T>;
+};
+
+const Ctx = createContext<AuthCtx | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [mode, setMode] = useState<AuthCtx["mode"]>(null);
+  const [geocoder, setGeocoder] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [dialog, setDialog] = useState<{ reason?: string } | null>(null);
+  const pending = useRef<((u: SessionUser | null) => void) | null>(null);
+  const toast = useToast();
+  const userRef = useLatest(user);
+
+  const refresh = useCallback(async () => {
+    try {
+      const me = await api<MeResponse>("/api/me");
+      setUser(me.user);
+      setMode(me.mode);
+      setGeocoder(me.geocoder);
+    } catch {
+      /* keep browsing usable even if this fails */
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void refresh();
+  }, [refresh]);
+
+  const requireUser = useCallback((reason?: string) => {
+    if (userRef.current) return Promise.resolve(userRef.current);
+    return new Promise<SessionUser | null>((resolve) => {
+      pending.current = resolve;
+      setDialog({ reason });
+    });
+  }, [userRef]);
+
+  const finish = useCallback((u: SessionUser | null) => {
+    if (u) setUser(u);
+    setDialog(null);
+    pending.current?.(u);
+    pending.current = null;
+  }, []);
+
+  const withAuth = useCallback(
+    async <T,>(fn: () => Promise<T>, reason?: string): Promise<T> => {
+      const u = await requireUser(reason);
+      if (!u) throw new AuthCancelled();
+      try {
+        return await fn();
+      } catch (err) {
+        if (err instanceof ApiError && err.isAuth) {
+          setUser(null);
+          userRef.current = null;
+          toast(err.code === "session_expired" ? "Your session expired. Sign in again — your input is still here." : "Please sign in again.", "info");
+          const again = await requireUser(reason);
+          if (!again) throw new AuthCancelled();
+          return fn();
+        }
+        throw err;
+      }
+    },
+    [requireUser, toast, userRef],
+  );
+
+  const signOut = useCallback(async () => {
+    await api("/api/auth/signout", { method: "POST" });
+    setUser(null);
+    toast("Signed out.", "info");
+  }, [toast]);
+
+  return (
+    <Ctx.Provider value={{ user, mode, geocoder, loading, refresh, setUser, signOut, requireUser, withAuth }}>
+      {children}
+      <AuthDialog open={!!dialog} reason={dialog?.reason} demo={mode === "demo"} onDone={finish} />
+    </Ctx.Provider>
+  );
+}
+
+export function useAuth() {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("useAuth must be used inside AuthProvider");
+  return c;
+}
