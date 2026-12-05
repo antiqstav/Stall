@@ -1,5 +1,5 @@
 import "server-only";
-import type { SQLInputValue } from "node:sqlite";
+import type { SqlValue } from "../db";
 import type { AccessMethod, AccessType, FeeStatus, ListingStatus, TriState, VenueCategory } from "@/domain/constants";
 import type { WeeklyHours } from "@/domain/hours";
 import type { PublicAuthor } from "@/domain/types";
@@ -63,7 +63,7 @@ export function placeholders(n: number) {
   return Array.from({ length: n }, () => "?").join(",");
 }
 
-export function inList(ids: string[]): { sql: string; params: SQLInputValue[] } {
+export function inList(ids: string[]): { sql: string; params: SqlValue[] } {
   return { sql: `(${placeholders(Math.max(ids.length, 1))})`, params: ids.length ? ids : [""] };
 }
 

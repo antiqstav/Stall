@@ -3,18 +3,21 @@ import type { z } from "zod";
 import { fieldErrors } from "@/domain/validation";
 import { getConfig } from "./config";
 import { AppError, badRequest, forbidden } from "./errors";
+import { withRequestContext } from "./auth";
 import { log } from "./log";
 import { ensureDemoSeeded } from "./seed";
 
-let booted = false;
+let booted: Promise<void> | null = null;
 function boot() {
-  if (booted) return;
-  ensureDemoSeeded();
-  booted = true;
+  if (!booted) {
+    booted = ensureDemoSeeded();
+    booted.catch(() => (booted = null));
+  }
+  return booted;
 }
 /** Test helper. */
 export function resetBootForTests() {
-  booted = false;
+  booted = null;
 }
 
 type Handler<C> = (req: Request, ctx: C) => Promise<Response> | Response;
@@ -48,13 +51,22 @@ export function assertSameOrigin(req: Request) {
 
 export function route<C = unknown>(handler: Handler<C>) {
   return async (req: Request, ctx: C): Promise<Response> => {
-    try {
-      boot();
-      if (MUTATING.has(req.method)) assertSameOrigin(req);
-      return await handler(req, ctx);
-    } catch (err) {
-      return errorResponse(err, req);
-    }
+    const { ctx: reqCtx, result } = withRequestContext(req, async () => {
+      try {
+        await boot();
+        if (MUTATING.has(req.method)) assertSameOrigin(req);
+        return await handler(req, ctx);
+      } catch (err) {
+        return errorResponse(err, req);
+      }
+    });
+    const res = await result;
+    if (!reqCtx.setCookies.length) return res;
+    // Refreshed or cleared auth cookies from Supabase.
+    const out = new Response(res.body, res);
+    for (const c of reqCtx.setCookies) out.headers.append("Set-Cookie", c);
+    out.headers.set("Cache-Control", "private, no-store");
+    return out;
   };
 }
 

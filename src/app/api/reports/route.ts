@@ -5,8 +5,8 @@ import { rateLimit } from "@/server/rateLimit";
 import { createReport } from "@/server/repos/reports";
 
 export const POST = route(async (req) => {
-  const user = requireUser(req);
-  rateLimit("report", user.id);
+  const user = await requireUser(req);
+  await rateLimit("report", user.id);
   const input = await parseJson(req, reportSchema);
-  return json(createReport(user, input), { status: 201 });
+  return json(await createReport(user, input), { status: 201 });
 });

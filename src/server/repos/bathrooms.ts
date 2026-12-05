@@ -30,8 +30,8 @@ type CodeVersionRow = {
   submitted_at: string;
 };
 
-export function assessVersion(v: CodeVersionRow): CodeAssessment {
-  const verifs = all<{ user_id: string; outcome: "worked" | "failed"; updated_at: string }>(
+export async function assessVersion(v: CodeVersionRow): Promise<CodeAssessment> {
+  const verifs = await all<{ user_id: string; outcome: "worked" | "failed"; updated_at: string }>(
     "SELECT user_id, outcome, updated_at FROM code_verifications WHERE code_version_id = ?",
     v.id,
   );
@@ -73,31 +73,31 @@ function emptyAmenities(): AmenitySummary {
 }
 
 /** Batch-enrich bathroom rows into summaries (codes, ratings, amenities, reports). */
-export function summarize(rows: BathroomRow[]): BathroomSummary[] {
+export async function summarize(rows: BathroomRow[]): Promise<BathroomSummary[]> {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const list = inList(ids);
 
   const ratings = new Map(
-    all<{ bathroom_id: string; n: number; s: number; cn: number; cs: number | null }>(
+    (await all<{ bathroom_id: string; n: number; s: number; cn: number; cs: number | null }>(
       `SELECT bathroom_id, COUNT(*) n, SUM(overall) s, COUNT(cleanliness) cn, SUM(cleanliness) cs
          FROM reviews WHERE moderation_state = 'visible' AND bathroom_id IN ${list.sql} GROUP BY bathroom_id`,
       ...list.params,
-    ).map((r) => [r.bathroom_id, r]),
+    )).map((r) => [r.bathroom_id, r]),
   );
 
   const codes = new Map(
-    all<CodeVersionRow>(
+    (await all<CodeVersionRow>(
       `SELECT id, bathroom_id, code, state, hidden_pending_review, submitted_by, submitted_at
          FROM access_code_versions WHERE state = 'current' AND bathroom_id IN ${list.sql}`,
       ...list.params,
-    ).map((r) => [r.bathroom_id, r]),
+    )).map((r) => [r.bathroom_id, r]),
   );
   const codeIds = [...codes.values()].map((c) => c.id);
   const verifsByVersion = new Map<string, { user_id: string; outcome: "worked" | "failed"; updated_at: string }[]>();
   if (codeIds.length) {
     const cl = inList(codeIds);
-    for (const v of all<{ code_version_id: string; user_id: string; outcome: "worked" | "failed"; updated_at: string }>(
+    for (const v of await all<{ code_version_id: string; user_id: string; outcome: "worked" | "failed"; updated_at: string }>(
       `SELECT code_version_id, user_id, outcome, updated_at FROM code_verifications WHERE code_version_id IN ${cl.sql}`,
       ...cl.params,
     )) {
@@ -107,7 +107,7 @@ export function summarize(rows: BathroomRow[]): BathroomSummary[] {
     }
   }
 
-  const amenityRows = all<{ bathroom_id: string; amenity: Amenity; value: "yes" | "no"; observed_at: string }>(
+  const amenityRows = await all<{ bathroom_id: string; amenity: Amenity; value: "yes" | "no"; observed_at: string }>(
     `SELECT bathroom_id, amenity, value, observed_at FROM amenity_observations WHERE bathroom_id IN ${list.sql}
       ORDER BY observed_at DESC`,
     ...list.params,
@@ -126,22 +126,22 @@ export function summarize(rows: BathroomRow[]): BathroomSummary[] {
   }
 
   const closure = new Map(
-    all<{ bathroom_id: string; n: number }>(
+    (await all<{ bathroom_id: string; n: number }>(
       `SELECT bathroom_id, COUNT(DISTINCT reporter_id) n FROM reports
         WHERE state = 'open' AND target_type = 'bathroom' AND reason IN ('closed_temporarily','closed_permanently')
           AND bathroom_id IN ${list.sql} GROUP BY bathroom_id`,
       ...list.params,
-    ).map((r) => [r.bathroom_id, r.n]),
+    )).map((r) => [r.bathroom_id, r.n]),
   );
 
   const venueIds = [...new Set(rows.map((r) => r.venue_id))];
   const vl = inList(venueIds);
   const siblings = new Map(
-    all<{ venue_id: string; n: number }>(
+    (await all<{ venue_id: string; n: number }>(
       `SELECT venue_id, COUNT(*) n FROM bathrooms WHERE listing_status IN ('active','temporarily_unavailable')
          AND venue_id IN ${vl.sql} GROUP BY venue_id`,
       ...vl.params,
-    ).map((r) => [r.venue_id, r.n]),
+    )).map((r) => [r.venue_id, r.n]),
   );
 
   const policy = getConfig().policy;
@@ -231,8 +231,8 @@ export function applyFilters(list: BathroomSummary[], f: NearbyFilters, at: Date
 const MAX_SCAN = 1000;
 const MAX_RESULTS = 150;
 
-export function nearby(bbox: BBox, filters: NearbyFilters, sort: SortMode) {
-  const rows = all<BathroomRow>(
+export async function nearby(bbox: BBox, filters: NearbyFilters, sort: SortMode) {
+  const rows = await all<BathroomRow>(
     `${BATHROOM_SELECT}
       WHERE b.lat BETWEEN ? AND ? AND b.lng BETWEEN ? AND ?
         AND b.listing_status IN ('active','temporarily_unavailable')
@@ -244,7 +244,7 @@ export function nearby(bbox: BBox, filters: NearbyFilters, sort: SortMode) {
   );
   const center = bboxCenter(bbox);
   const scanned = rows.length;
-  const summaries = applyFilters(summarize(rows.slice(0, MAX_SCAN)), filters);
+  const summaries = applyFilters(await summarize(rows.slice(0, MAX_SCAN)), filters);
   // The server orders by distance to the *map center*; the client re-sorts by
   // distance to the person's location, which is never sent to the server.
   summaries.sort((a, b) =>
@@ -261,12 +261,12 @@ export function nearby(bbox: BBox, filters: NearbyFilters, sort: SortMode) {
   };
 }
 
-export function getRow(id: string): BathroomRow | undefined {
-  return one<BathroomRow>(`${BATHROOM_SELECT} WHERE b.id = ?`, id);
+export async function getRow(id: string): Promise<BathroomRow | undefined> {
+  return await one<BathroomRow>(`${BATHROOM_SELECT} WHERE b.id = ?`, id);
 }
 
-export function requireRow(id: string): BathroomRow {
-  const r = getRow(id);
+export async function requireRow(id: string): Promise<BathroomRow> {
+  const r = await getRow(id);
   if (!r || r.listing_status === "removed") throw notFound();
   return r;
 }
@@ -311,7 +311,7 @@ export function toReviewDTO(r: ReviewRow, viewerId: string | null): ReviewDTO {
 
 export const REVIEW_PAGE_SIZE = 10;
 
-export function listReviews(bathroomId: string, viewerId: string | null, cursor: string | null) {
+export async function listReviews(bathroomId: string, viewerId: string | null, cursor: string | null) {
   let sql = `${REVIEW_SELECT} WHERE r.bathroom_id = ? AND r.moderation_state = 'visible'`;
   const params: (string | number)[] = [bathroomId];
   if (cursor) {
@@ -320,7 +320,7 @@ export function listReviews(bathroomId: string, viewerId: string | null, cursor:
     params.push(ts, ts, id);
   }
   sql += ` ORDER BY r.updated_at DESC, r.id DESC LIMIT ${REVIEW_PAGE_SIZE + 1}`;
-  const rows = all<ReviewRow>(sql, ...params);
+  const rows = await all<ReviewRow>(sql, ...params);
   const page = rows.slice(0, REVIEW_PAGE_SIZE);
   const last = page[page.length - 1];
   return {
@@ -329,37 +329,37 @@ export function listReviews(bathroomId: string, viewerId: string | null, cursor:
   };
 }
 
-export function getMyReview(bathroomId: string, userId: string): ReviewDTO | null {
-  const r = one<ReviewRow>(`${REVIEW_SELECT} WHERE r.bathroom_id = ? AND r.user_id = ?`, bathroomId, userId);
+export async function getMyReview(bathroomId: string, userId: string): Promise<ReviewDTO | null> {
+  const r = await one<ReviewRow>(`${REVIEW_SELECT} WHERE r.bathroom_id = ? AND r.user_id = ?`, bathroomId, userId);
   return r ? toReviewDTO(r, userId) : null;
 }
 
-export function getDetail(id: string, viewer: SessionUser | null): BathroomDetail {
-  const row = getRow(id);
+export async function getDetail(id: string, viewer: SessionUser | null): Promise<BathroomDetail> {
+  const row = await getRow(id);
   const isModerator = viewer?.role === "moderator";
   if (!row || (row.listing_status === "removed" && !isModerator)) throw notFound();
-  const [summary] = summarize([row]);
+  const [summary] = await summarize([row]);
 
-  const cv = one<CodeVersionRow>(
+  const cv = await one<CodeVersionRow>(
     `SELECT id, bathroom_id, code, state, hidden_pending_review, submitted_by, submitted_at
        FROM access_code_versions WHERE bathroom_id = ? AND state = 'current'`,
     id,
   );
-  const currentCode = cv && row.access_method !== "no_code" && row.access_method !== "ask_staff" ? toPublicCode(cv, assessVersion(cv)) : null;
+  const currentCode = cv && row.access_method !== "no_code" && row.access_method !== "ask_staff" ? toPublicCode(cv, await assessVersion(cv)) : null;
 
-  const dist = all<{ overall: number; n: number }>(
+  const dist = await all<{ overall: number; n: number }>(
     "SELECT overall, COUNT(*) n FROM reviews WHERE bathroom_id = ? AND moderation_state = 'visible' GROUP BY overall",
     id,
   );
   const ratingDistribution: [number, number, number, number, number] = [0, 0, 0, 0, 0];
   for (const d of dist) ratingDistribution[d.overall - 1] = d.n;
 
-  const { reviews, nextCursor } = listReviews(id, viewer?.id ?? null, null);
+  const { reviews, nextCursor } = await listReviews(id, viewer?.id ?? null, null);
   const creator = row.created_by
-    ? one<AuthorRow>("SELECT id, display_name, avatar_hue, is_sample, deleted_at FROM users WHERE id = ?", row.created_by)
+    ? await one<AuthorRow>("SELECT id, display_name, avatar_hue, is_sample, deleted_at FROM users WHERE id = ?", row.created_by)
     : undefined;
 
-  const siblings = all<{ id: string; label: string | null; access_method: BathroomRow["access_method"] }>(
+  const siblings = await all<{ id: string; label: string | null; access_method: BathroomRow["access_method"] }>(
     `SELECT id, label, access_method FROM bathrooms WHERE venue_id = ? AND id != ?
        AND listing_status IN ('active','temporarily_unavailable') ORDER BY created_at`,
     row.venue_id,
@@ -367,8 +367,8 @@ export function getDetail(id: string, viewer: SessionUser | null): BathroomDetai
   );
 
   const since = new Date(now().getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
-  const obs = one<{ soap_no: number; paper_no: number; closed: number }>(
-    `SELECT SUM(obs_soap = 'no') soap_no, SUM(obs_paper = 'no') paper_no, SUM(obs_closed) closed
+  const obs = await one<{ soap_no: number; paper_no: number; closed: number }>(
+    `SELECT COUNT(*) FILTER (WHERE obs_soap = 'no') soap_no, COUNT(*) FILTER (WHERE obs_paper = 'no') paper_no, COALESCE(SUM(obs_closed), 0) closed
        FROM reviews WHERE bathroom_id = ? AND moderation_state = 'visible' AND visit_date >= ?`,
     id,
     since,
@@ -378,10 +378,10 @@ export function getDetail(id: string, viewer: SessionUser | null): BathroomDetai
   let saved = false;
   let myReview: ReviewDTO | null = null;
   if (viewer) {
-    saved = !!one("SELECT 1 FROM saved_bathrooms WHERE user_id = ? AND bathroom_id = ?", viewer.id, id);
-    myReview = getMyReview(id, viewer.id);
+    saved = !!await one("SELECT 1 FROM saved_bathrooms WHERE user_id = ? AND bathroom_id = ?", viewer.id, id);
+    myReview = await getMyReview(id, viewer.id);
     if (cv) {
-      const v = one<{ outcome: "worked" | "failed"; updated_at: string }>(
+      const v = await one<{ outcome: "worked" | "failed"; updated_at: string }>(
         "SELECT outcome, updated_at FROM code_verifications WHERE code_version_id = ? AND user_id = ?",
         cv.id,
         viewer.id,
@@ -392,7 +392,7 @@ export function getDetail(id: string, viewer: SessionUser | null): BathroomDetai
 
   let mergedIntoRef: string | null = null;
   if (row.merged_into_id) {
-    const target = getRow(row.merged_into_id);
+    const target = await getRow(row.merged_into_id);
     if (target) mergedIntoRef = bathroomRef(target.id, target.v_name, target.label);
   }
 
@@ -430,9 +430,9 @@ export function getDetail(id: string, viewer: SessionUser | null): BathroomDetai
 }
 
 /** Local search over Stall's own venues (works with no external geocoder). */
-export function searchVenues(q: string, limit = 6) {
+export async function searchVenues(q: string, limit = 6) {
   const like = `%${q.toLowerCase().replace(/[%_]/g, "")}%`;
-  return all<{ id: string; v_name: string; label: string | null; lat: number; lng: number; v_address_line: string | null; v_locality: string | null }>(
+  return await all<{ id: string; v_name: string; label: string | null; lat: number; lng: number; v_address_line: string | null; v_locality: string | null }>(
     `SELECT b.id, v.name v_name, b.label, b.lat, b.lng, v.address_line v_address_line, v.locality v_locality
        FROM bathrooms b JOIN venues v ON v.id = b.venue_id
       WHERE b.listing_status IN ('active','temporarily_unavailable')

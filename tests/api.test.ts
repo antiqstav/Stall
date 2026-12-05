@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { ctx, freshDb, makeUser, req, rid, baseBathroom } from "./helpers";
+import { all, ctx, freshDb, makeUser, one, req, rid, baseBathroom } from "./helpers";
 import * as Bathrooms from "@/app/api/bathrooms/route";
 import * as Bathroom from "@/app/api/bathrooms/[id]/route";
 import * as Codes from "@/app/api/bathrooms/[id]/codes/route";
@@ -10,11 +10,10 @@ import * as Saved from "@/app/api/me/saved/route";
 import * as Reports from "@/app/api/reports/route";
 import * as Mod from "@/app/api/mod/route";
 import * as Me from "@/app/api/me/route";
-import * as Signup from "@/app/api/auth/signup/route";
-import * as Signin from "@/app/api/auth/signin/route";
 import * as DemoReset from "@/app/api/demo/reset/route";
 import * as DemoAuth from "@/app/api/auth/demo/route";
-import { setClockForTests, getDb } from "@/server/db";
+import { setClockForTests } from "@/server/db";
+import { cleanDisplayName } from "@/server/auth";
 import type { BathroomDetail } from "@/domain/types";
 
 const body = async (r: Response) => r.json();
@@ -25,13 +24,13 @@ async function create(cookie: string, overrides: Record<string, unknown> = {}) {
   return { res, data: await body(res) };
 }
 
-beforeEach(() => {
-  freshDb();
+beforeEach(async () => {
+  await freshDb();
 });
 
 describe("browsing signed out", () => {
   it("lists and opens bathrooms without an account, and mutations need sign-in", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const { data } = await create(u.cookie);
     const list = await body(await Bathrooms.GET(req("/api/bathrooms?bbox=-74.1,40.6,-73.9,40.8"), none));
     expect(list.results).toHaveLength(1);
@@ -51,7 +50,7 @@ describe("browsing signed out", () => {
 
 describe("adding bathrooms", () => {
   it("adds a valid bathroom without a code and without an address", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const { res, data } = await create(u.cookie, {
       venue: { name: "Riverside Park", category: "park", lat: 40.71, lng: -74.0, timezone: "America/New_York" },
       bathroom: { accessMethod: "no_code", accessType: "public" },
@@ -62,23 +61,23 @@ describe("adding bathrooms", () => {
   });
 
   it("requires an explicit access method", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const { res } = await create(u.cookie, { bathroom: {} });
     expect(res.status).toBe(400);
   });
 
   it("preserves the code '0042#' exactly through storage and display", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const { data } = await create(u.cookie, { bathroom: { accessMethod: "code" }, code: "0042#", codeAcknowledged: true });
     expect(data.bathroom.currentCode.code).toBe("0042#");
-    const stored = getDb().prepare("SELECT code FROM access_code_versions").get() as { code: string };
+    const stored = (await one("SELECT code FROM access_code_versions")) as { code: string };
     expect(stored.code).toBe("0042#");
     const again: BathroomDetail = await body(await Bathroom.GET(req("/x"), ctx(data.bathroom.id)));
     expect(again.currentCode?.code).toBe("0042#");
   });
 
   it("is idempotent: a retried submission returns the same record", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const payload = baseBathroom();
     const [a, b] = await Promise.all([
       Bathrooms.POST(req("/api/bathrooms", { method: "POST", cookie: u.cookie, body: payload }), none),
@@ -86,11 +85,11 @@ describe("adding bathrooms", () => {
     ]);
     const [da, db] = [await body(a), await body(b)];
     expect(da.bathroom.id).toBe(db.bathroom.id);
-    expect((getDb().prepare("SELECT COUNT(*) n FROM bathrooms").get() as { n: number }).n).toBe(1);
+    expect(((await one("SELECT COUNT(*) n FROM bathrooms")) as { n: number }).n).toBe(1);
   });
 
   it("surfaces likely duplicates but allows distinct bathrooms at one venue", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const first = await create(u.cookie);
     const dupe = await create(u.cookie);
     expect(dupe.res.status).toBe(409);
@@ -106,7 +105,7 @@ describe("adding bathrooms", () => {
   });
 
   it("persists across a new database connection (reload)", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const { data } = await create(u.cookie);
     const fetched = await body(await Bathroom.GET(req("/x"), ctx(data.bathroom.id)));
     expect(fetched.name).toBe("Test Café");
@@ -115,14 +114,14 @@ describe("adding bathrooms", () => {
 
 describe("codes", () => {
   async function codeBathroom() {
-    const owner = makeUser("Owner");
+    const owner = await makeUser("Owner");
     const { data } = await create(owner.cookie, { bathroom: { accessMethod: "code" }, code: "1234", codeAcknowledged: true });
     return { owner, b: data.bathroom as BathroomDetail };
   }
 
   it("repeated confirmations by one person count once", async () => {
     const { b } = await codeBathroom();
-    const fan = makeUser("Fan");
+    const fan = await makeUser("Fan");
     const vid = b.currentCode!.versionId;
     let last;
     for (let i = 0; i < 5; i++) {
@@ -143,12 +142,12 @@ describe("codes", () => {
   it("confirmation targets the version the person saw even after a concurrent replacement", async () => {
     const { b } = await codeBathroom();
     const oldVid = b.currentCode!.versionId;
-    const replacer = makeUser("Replacer");
+    const replacer = await makeUser("Replacer");
     const rep = await body(
       await Codes.POST(req("/x", { method: "POST", cookie: replacer.cookie, body: { code: "9999*", acknowledged: true, clientRequestId: rid() } }), ctx(b.id)),
     );
     expect(rep.outcome).toBe("created");
-    const confirmer = makeUser("Late");
+    const confirmer = await makeUser("Late");
     const ver = await body(await Verify.POST(req("/x", { method: "POST", cookie: confirmer.cookie, body: { outcome: "worked" } }), ctx(oldVid)));
     expect(ver.versionId).toBe(oldVid);
     expect(ver.superseded).toBe(true);
@@ -156,16 +155,16 @@ describe("codes", () => {
     expect(detail.currentCode?.code).toBe("9999*");
     expect(detail.currentCode?.confirmations).toBe(0);
     // Audit trail: the old version is kept, not erased.
-    const versions = getDb().prepare("SELECT state FROM access_code_versions ORDER BY submitted_at").all() as { state: string }[];
+    const versions = (await all("SELECT state FROM access_code_versions ORDER BY submitted_at")) as { state: string }[];
     expect(versions.map((v) => v.state).sort()).toEqual(["current", "superseded"]);
   });
 
   it("reports a race honestly when the code changed after the page loaded", async () => {
     const { b } = await codeBathroom();
     const loadedVersion = b.currentCode!.versionId;
-    const a = makeUser("A");
+    const a = await makeUser("A");
     await Codes.POST(req("/x", { method: "POST", cookie: a.cookie, body: { code: "1111", acknowledged: true, clientRequestId: rid(), replacesVersionId: loadedVersion } }), ctx(b.id));
-    const bUser = makeUser("B");
+    const bUser = await makeUser("B");
     const res = await body(
       await Codes.POST(req("/x", { method: "POST", cookie: bUser.cookie, body: { code: "2222", acknowledged: true, clientRequestId: rid(), replacesVersionId: loadedVersion } }), ctx(b.id)),
     );
@@ -176,7 +175,7 @@ describe("codes", () => {
     const { b } = await codeBathroom();
     const vid = b.currentCode!.versionId;
     for (const name of ["X", "Y"]) {
-      const u = makeUser(name);
+      const u = await makeUser(name);
       await Verify.POST(req("/x", { method: "POST", cookie: u.cookie, body: { outcome: "failed", reason: "code_rejected" } }), ctx(vid));
     }
     const res = await Bathroom.GET(req("/x"), ctx(b.id));
@@ -197,7 +196,7 @@ describe("codes", () => {
 
   it("a restricted-code report hides the code immediately; only moderators can act", async () => {
     const { b } = await codeBathroom();
-    const reporter = makeUser("Reporter");
+    const reporter = await makeUser("Reporter");
     const r = await body(
       await Reports.POST(req("/x", { method: "POST", cookie: reporter.cookie, body: { targetType: "code", targetId: b.currentCode!.versionId, reason: "restricted_code" } }), none),
     );
@@ -205,24 +204,24 @@ describe("codes", () => {
     const d: BathroomDetail = await body(await Bathroom.GET(req("/x"), ctx(b.id)));
     expect(d.currentCode?.code).toBeNull();
 
-    const member = makeUser("Member");
+    const member = await makeUser("Member");
     expect((await Mod.GET(req("/api/mod", { cookie: member.cookie }), none)).status).toBe(403);
     const deny = await Mod.POST(req("/x", { method: "POST", cookie: member.cookie, body: { action: "withdraw_code", targetId: b.currentCode!.versionId, reason: "abuse" } }), none);
     expect(deny.status).toBe(403);
 
-    const mod = makeUser("Mod", "moderator");
+    const mod = await makeUser("Mod", "moderator");
     const q = await body(await Mod.GET(req("/api/mod", { cookie: mod.cookie }), none));
     expect(q.reports).toHaveLength(1);
     const ok = await Mod.POST(req("/x", { method: "POST", cookie: mod.cookie, body: { action: "withdraw_code", targetId: b.currentCode!.versionId, reason: "Residential gate code" } }), none);
     expect(ok.status).toBe(200);
-    const audit = getDb().prepare("SELECT details_json FROM moderation_actions").all() as { details_json: string | null }[];
+    const audit = (await all("SELECT details_json FROM moderation_actions")) as { details_json: string | null }[];
     expect(JSON.stringify(audit)).not.toContain("1234");
   });
 });
 
 describe("reviews", () => {
   it("create, edit, delete with correct aggregates; one review per person", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const { data } = await create(u.cookie);
     const id = data.bathroom.id;
     const today = new Date().toISOString().slice(0, 10);
@@ -235,7 +234,7 @@ describe("reviews", () => {
     r = await body(await put(u.cookie, 3));
     expect(r.created).toBe(false);
     expect(r.rating).toMatchObject({ average: 3, count: 1 });
-    const other = makeUser("Other");
+    const other = await makeUser("Other");
     r = await body(await put(other.cookie, 4));
     expect(r.rating).toMatchObject({ average: 3.5, count: 2 });
     expect(r.ratingDistribution).toEqual([0, 0, 1, 1, 0]);
@@ -244,30 +243,30 @@ describe("reviews", () => {
   });
 
   it("rejects a future visit date", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const { data } = await create(u.cookie);
     const res = await Review.PUT(req("/x", { method: "PUT", cookie: u.cookie, body: { overall: 4, visitDate: "2999-01-01" } }), ctx(data.bathroom.id));
     expect(res.status).toBe(400);
   });
 
   it("a user cannot delete someone else's review", async () => {
-    const author = makeUser("Author");
+    const author = await makeUser("Author");
     const { data } = await create(author.cookie);
     const today = new Date().toISOString().slice(0, 10);
     await Review.PUT(req("/x", { method: "PUT", cookie: author.cookie, body: { overall: 5, visitDate: today } }), ctx(data.bathroom.id));
-    const intruder = makeUser("Intruder");
+    const intruder = await makeUser("Intruder");
     const del = await body(await Review.DELETE(req("/x", { method: "DELETE", cookie: intruder.cookie }), ctx(data.bathroom.id)));
     expect(del.deleted).toBe(false);
     expect(del.rating.count).toBe(1);
   });
 
   it("editing never restores a review a moderator removed", async () => {
-    const author = makeUser("Author");
+    const author = await makeUser("Author");
     const { data } = await create(author.cookie);
     const id = data.bathroom.id;
     const today = new Date().toISOString().slice(0, 10);
     const r = await body(await Review.PUT(req("/x", { method: "PUT", cookie: author.cookie, body: { overall: 1, visitDate: today, body: "spam" } }), ctx(id)));
-    const mod = makeUser("Mod", "moderator");
+    const mod = await makeUser("Mod", "moderator");
     await Mod.POST(req("/x", { method: "POST", cookie: mod.cookie, body: { action: "remove_review", targetId: r.review.id, reason: "Spam" } }), none);
     const again = await body(await Review.PUT(req("/x", { method: "PUT", cookie: author.cookie, body: { overall: 5, visitDate: today } }), ctx(id)));
     expect(again.review.moderationState).toBe("removed");
@@ -277,8 +276,8 @@ describe("reviews", () => {
 
 describe("saved bathrooms and accounts", () => {
   it("saved items belong to the right account", async () => {
-    const a = makeUser("A");
-    const b = makeUser("B");
+    const a = await makeUser("A");
+    const b = await makeUser("B");
     const { data } = await create(a.cookie);
     await Save.PUT(req("/x", { method: "PUT", cookie: a.cookie }), ctx(data.bathroom.id));
     await Save.DELETE(req("/x", { method: "DELETE", cookie: b.cookie }), ctx(data.bathroom.id));
@@ -287,36 +286,36 @@ describe("saved bathrooms and accounts", () => {
   });
 
   it("blocks cross-site mutations", async () => {
-    const a = makeUser();
+    const a = await makeUser();
     const res = await Bathrooms.POST(req("/api/bathrooms", { method: "POST", cookie: a.cookie, body: baseBathroom(), origin: "https://evil.example" }), none);
     expect(res.status).toBe(403);
   });
 
   it("client input cannot assign a role", async () => {
-    const res = await Signup.POST(
-      req("/x", { method: "POST", body: { email: "new@example.test", password: "correct horse battery", displayName: "Newbie", role: "moderator" } }),
-      none,
-    );
-    const data = await body(res);
-    expect(res.status).toBe(201);
-    expect(data.user.role).toBe("member");
-    const bad = await Signin.POST(req("/x", { method: "POST", body: { email: "new@example.test", password: "wrong password!" } }), none);
-    expect(bad.status).toBe(401);
-    const good = await Signin.POST(req("/x", { method: "POST", body: { email: "new@example.test", password: "correct horse battery" } }), none);
-    expect(good.status).toBe(200);
-    expect(good.headers.get("set-cookie")).toMatch(/HttpOnly/);
+    const u = await makeUser("Newbie");
+    const res = await Me.PATCH(req("/x", { method: "PATCH", cookie: u.cookie, body: { displayName: "Renamed", role: "moderator" } }), none);
+    expect(res.status).toBe(200);
+    expect((await one<{ role: string; display_name: string }>("SELECT role, display_name FROM users WHERE id = ?", u.id))).toEqual({ role: "member", display_name: "Renamed" });
+    expect((await Mod.GET(req("/x", { cookie: u.cookie }), none)).status).toBe(403);
+  });
+
+  it("new Supabase profiles get a safe display name", () => {
+    expect(cleanDisplayName("  Ada  Lovelace ", "ada@example.test")).toBe("Ada Lovelace");
+    expect(cleanDisplayName(undefined, "river.song@example.test")).toBe("river.song");
+    expect(cleanDisplayName("", null)).toBe("Member");
+    expect(cleanDisplayName("x".repeat(80), null)).toHaveLength(40);
   });
 
   it("account deletion removes personal data and reviews but keeps community facts", async () => {
-    const res = await Signup.POST(req("/x", { method: "POST", body: { email: "gone@example.test", password: "a long password", displayName: "Leaver" } }), none);
-    const cookie = res.headers.get("set-cookie")!.split(";")[0];
+    const leaver = await makeUser("Leaver");
+    const cookie = leaver.cookie;
     const { data } = await create(cookie);
     const today = new Date().toISOString().slice(0, 10);
     await Review.PUT(req("/x", { method: "PUT", cookie, body: { overall: 5, visitDate: today } }), ctx(data.bathroom.id));
     const del = await Me.DELETE(req("/x", { method: "DELETE", cookie, body: { confirm: "DELETE" } }), none);
     expect(del.status).toBe(200);
-    const user = getDb().prepare("SELECT email, password_hash, display_name FROM users WHERE display_name = 'Former contributor'").get();
-    expect(user).toEqual({ email: null, password_hash: null, display_name: "Former contributor" });
+    const user = await one("SELECT email, display_name FROM users WHERE id = ?", leaver.id);
+    expect(user).toEqual({ email: null, display_name: "Former contributor" });
     const d: BathroomDetail = await body(await Bathroom.GET(req("/x"), ctx(data.bathroom.id)));
     expect(d.rating.count).toBe(0);
     expect(d.createdBy?.displayName).toBe("Former contributor");
@@ -327,9 +326,9 @@ describe("saved bathrooms and accounts", () => {
 
 describe("edits", () => {
   it("applies low-risk edits immediately and queues identity changes for review", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const { data } = await create(u.cookie);
-    const editor = makeUser("Editor");
+    const editor = await makeUser("Editor");
     const res = await body(
       await Bathroom.PATCH(
         req("/x", { method: "PATCH", cookie: editor.cookie, body: { clientRequestId: rid(), changes: { name: "Renamed Café", findingInstructions: "Upstairs", amenities: { changing_table: "yes" } } } }),
@@ -344,7 +343,7 @@ describe("edits", () => {
   });
 
   it("listing edits never refresh the code's confirmation time", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     const { data } = await create(u.cookie, { bathroom: { accessMethod: "code" }, code: "55", codeAcknowledged: true });
     const before = data.bathroom.currentCode.lastWorkedAt;
     setClockForTests(() => new Date(Date.now() + 3 * 86_400_000));
@@ -358,7 +357,7 @@ describe("edits", () => {
 
 describe("filters", () => {
   it("amenity filters include only reported yes; unknown is never treated as yes", async () => {
-    const u = makeUser();
+    const u = await makeUser();
     await create(u.cookie, { bathroom: { accessMethod: "no_code", amenities: { changing_table: "yes" } } });
     await create(u.cookie, { venue: { name: "Other", category: "cafe", lat: 40.72, lng: -74.0, timezone: "America/New_York" }, bathroom: { accessMethod: "no_code" } });
     const all = await body(await Bathrooms.GET(req("/api/bathrooms?bbox=-74.1,40.6,-73.9,40.8"), none));
@@ -372,7 +371,7 @@ describe("filters", () => {
 
 describe("demo mode", () => {
   it("auto-seeds labeled sample data, offers demo sign-in, and resets", async () => {
-    freshDb("demo");
+    await freshDb("demo");
     const list = await body(await Bathrooms.GET(req("/api/bathrooms?bbox=-122.70,45.50,-122.66,45.54"), none));
     expect(list.results.length).toBeGreaterThan(10);
     expect(list.results.every((b: { isSample: boolean }) => b.isSample)).toBe(true);

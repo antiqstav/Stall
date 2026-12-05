@@ -4,6 +4,7 @@ import type { MeResponse, SessionUser } from "@/domain/types";
 import { api, ApiError } from "@/lib/api";
 import { useToast } from "@/ui/Toast";
 import { useLatest } from "@/lib/useLatest";
+import { supabaseBrowser } from "@/lib/supabaseBrowser";
 import { AuthDialog } from "./AuthDialog";
 
 export class AuthCancelled extends Error {
@@ -15,6 +16,8 @@ export class AuthCancelled extends Error {
 type AuthCtx = {
   user: SessionUser | null;
   mode: "demo" | "connected" | null;
+  /** "supabase" = real accounts; "local" = demo personas. */
+  auth: "supabase" | "local" | null;
   geocoder: string | null;
   loading: boolean;
   refresh: () => Promise<void>;
@@ -35,6 +38,7 @@ const Ctx = createContext<AuthCtx | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [mode, setMode] = useState<AuthCtx["mode"]>(null);
+  const [auth, setAuth] = useState<AuthCtx["auth"]>(null);
   const [geocoder, setGeocoder] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [dialog, setDialog] = useState<{ reason?: string } | null>(null);
@@ -47,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const me = await api<MeResponse>("/api/me");
       setUser(me.user);
       setMode(me.mode);
+      setAuth(me.auth);
       setGeocoder(me.geocoder);
     } catch {
       /* keep browsing usable even if this fails */
@@ -59,6 +64,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
   }, [refresh]);
+
+  // Real accounts: follow sign-in/out from other tabs and from email links.
+  useEffect(() => {
+    if (auth !== "supabase") return;
+    const sb = supabaseBrowser();
+    if (!sb) return;
+    const { data } = sb.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") void refresh();
+    });
+    return () => data.subscription.unsubscribe();
+  }, [auth, refresh]);
+
+  // Arrived from a confirmation link.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("welcome") !== "1") return;
+    url.searchParams.delete("welcome");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    toast("Email confirmed. You're signed in — welcome to Stall.");
+  }, [toast]);
 
   const requireUser = useCallback((reason?: string) => {
     if (userRef.current) return Promise.resolve(userRef.current);
@@ -97,15 +122,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
-    await api("/api/auth/signout", { method: "POST" });
+    if (auth === "supabase") await supabaseBrowser()?.auth.signOut({ scope: "local" });
+    await api("/api/auth/signout", { method: "POST" }).catch(() => {});
     setUser(null);
     toast("Signed out.", "info");
-  }, [toast]);
+  }, [toast, auth]);
 
   return (
-    <Ctx.Provider value={{ user, mode, geocoder, loading, refresh, setUser, signOut, requireUser, withAuth }}>
+    <Ctx.Provider value={{ user, mode, auth, geocoder, loading, refresh, setUser, signOut, requireUser, withAuth }}>
       {children}
-      <AuthDialog open={!!dialog} reason={dialog?.reason} demo={mode === "demo"} onDone={finish} />
+      <AuthDialog open={!!dialog} reason={dialog?.reason} auth={auth} onDone={finish} />
     </Ctx.Provider>
   );
 }

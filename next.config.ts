@@ -9,7 +9,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: [],
+  // Native/WASM database drivers stay as Node modules rather than being bundled.
+  serverExternalPackages: ["@electric-sql/pglite", "postgres"],
   turbopack: {
     root: import.meta.dirname,
     rules: {

@@ -14,7 +14,7 @@ const MAX_DIAGONAL_M = 60_000;
 
 /** Bathrooms inside a map viewport. Bounded: never downloads the whole database. */
 export const GET = route(async (req) => {
-  rateLimit("search", clientKey(req));
+  await rateLimit("search", clientKey(req));
   const url = new URL(req.url);
   const bbox = parseBBox(url.searchParams.get("bbox"));
   if (!bbox) throw badRequest("A valid bbox (west,south,east,north) is required.");
@@ -24,7 +24,7 @@ export const GET = route(async (req) => {
   const q = url.searchParams;
   const amenities = (q.get("amenities") ?? "").split(",").filter((a): a is Amenity => (AMENITIES as readonly string[]).includes(a));
   const minRating = Number(q.get("minRating"));
-  const data = nearby(
+  const data = await nearby(
     bbox,
     {
       openNow: q.get("openNow") === "1",
@@ -42,10 +42,10 @@ export const GET = route(async (req) => {
 });
 
 export const POST = route(async (req) => {
-  const user = requireUser(req);
-  rateLimit("createBathroom", user.id);
+  const user = await requireUser(req);
+  await rateLimit("createBathroom", user.id);
   const input = await parseJson(req, createBathroomSchema);
-  const { id, replayed } = createBathroom(user, input);
+  const { id, replayed } = await createBathroom(user, input);
   if (!replayed) log.info("bathroom_created", { bathroomId: id });
-  return json({ bathroom: getDetail(id, getAuth(req).user), replayed }, { status: replayed ? 200 : 201 });
+  return json({ bathroom: await getDetail(id, (await getAuth(req)).user), replayed }, { status: replayed ? 200 : 201 });
 });

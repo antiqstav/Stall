@@ -11,6 +11,7 @@ honest signal of how recently that code worked.
 - **Add a bathroom:** a ~1 minute, 4-step flow; the draft survives reloads and sign-in, duplicates nearby are flagged, and submit is idempotent.
 - **Reviews:** one per person per bathroom (editing replaces it), with stars plus an optional 0–10 cleanliness slider; aggregates computed from live rows.
 - **Ranking:** "Closest & cleanest" (default) blends distance and cleanliness; also "Nearest" and Bayesian "Top rated". See [docs/POLICIES.md](docs/POLICIES.md).
+- **Accounts:** Supabase Auth with email confirmation, password reset and change password.
 - **Profile:** saved bathrooms, your contributions, display name, account deletion.
 - **Moderation:** report queue, pending edit review, status changes, code withdrawal, duplicate merge, audit log (which never contains code values).
 - **Policy pages:** `/privacy`, `/guidelines`, `/about`.
@@ -20,16 +21,16 @@ honest signal of how recently that code worked.
 | | `STALL_MODE=demo` (default) | `STALL_MODE=connected` |
 |---|---|---|
 | Data | Fictional sample venues in downtown Portland, every one badged **Sample** | Empty database; real contributions only |
-| Database | `data/stall-demo.sqlite` (created and seeded automatically) | `data/stall.sqlite` |
-| Sign-in | One-tap **demo member** / **demo moderator** (labelled not secure), plus normal email accounts | Email + password accounts only; demo sign-in returns 403 |
+| Database | Embedded Postgres (PGlite) in `data/pglite-demo`, created and seeded automatically | Supabase Postgres (`DATABASE_URL`) |
+| Sign-in | One-tap **demo member** / **demo moderator** (labelled not secure) | Supabase Auth: email + password, email confirmation, password reset; demo sign-in returns 403 |
 | Controls | "Demo mode" banner with **Reset demo** | None |
 
 Sample data is invented. No codes or reviews are attributed to real businesses.
 
 ## Requirements
 
-- **Node.js 22.13 or newer** (uses the built-in `node:sqlite`; developed on Node 24). Node prints an "experimental SQLite" warning on some versions — expected.
-- npm.
+- **Node.js 22 or newer** (developed on Node 24) and npm.
+- For connected mode: a [Supabase](https://supabase.com) project (the free tier is fine).
 
 ## Run it
 
@@ -45,45 +46,41 @@ Open http://localhost:3000. Demo mode is the default; no configuration needed.
 
 To configure, copy `.env.example` to `.env.local` and edit. All values are optional and documented in that file.
 
-### Connected mode
+### Connected mode (Supabase)
+
+1. Create a Supabase project. In `.env.local` fill in `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `DATABASE_URL` (the **Transaction pooler** string from the dashboard's **Connect** button, port 6543, with your database password). `.env.example` says where each one lives. Never commit `.env.local`.
+2. Set `STALL_MODE=connected`.
+3. In the Supabase dashboard, **Authentication → URL Configuration**: set **Site URL** to `http://localhost:3000` (your real domain later) and add `http://localhost:3000/auth/callback` to **Redirect URLs**.
+4. **Authentication → Sign In / Providers → Email**: keep **Confirm email** on and set the minimum password length to 10.
+5. Start the app. Stall creates its tables on first start (migrations in `src/server/migrations`) and locks them so the public key can't read them.
 
 ```powershell
-Copy-Item .env.example .env.local
+npm run dev
 ```
 
-Set `STALL_MODE=connected` in `.env.local`, then build and start:
+6. Create an account in the app, confirm it from the email, then make yourself a moderator:
 
 ```powershell
-npm run build
+node --env-file=.env.local scripts/set-role.mjs you@example.org moderator
 ```
 
-```powershell
-npm start
-```
-
-Create an account in the app, then make it a moderator (run on the machine holding the database):
-
-```powershell
-node scripts/set-role.mjs you@example.org moderator
-```
-
-Pass a database path as a third argument if you set `DATABASE_PATH`.
+Supabase's built-in email sender is rate-limited to a handful of messages per hour and is meant for testing. Add custom SMTP (**Authentication → Emails → SMTP**) before real users sign up.
 
 ### Useful scripts
 
 | Command | What it does |
 |---|---|
-| `npm test` | Vitest: domain rules + API route tests against a fresh in-memory database |
+| `npm test` | Vitest: domain rules + API route tests against a fresh in-memory Postgres (PGlite). Supabase Auth itself is not exercised; tests use local sessions. |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |
 | `npm run check` | typecheck + lint + tests + production build |
-| `npm run demo:reset-db` | Deletes the **demo** database file (refuses any file whose name lacks "demo"); it is re-seeded on next start. In the app, "Reset demo" does the same live. |
+| `npm run demo:reset-db` | Deletes the **demo** PGlite folder (refuses any folder whose name lacks "demo"); it is re-seeded on next start. Never touches Supabase. In the app, "Reset demo" does the same live. |
 
 ## Architecture
 
 - **Next.js 16 App Router** (React 19, TypeScript, Tailwind v4, Manrope). Brand: evergreen + cream tokens in `src/app/globals.css`; the lowercase logotype is hand-drawn SVG in `src/ui/Logo.tsx`. Pages are client-rendered shells over a JSON API in `src/app/api`; detail pages render server-side metadata (never including codes).
-- **SQLite** via `node:sqlite`: WAL mode, foreign keys, CHECK constraints, unique indexes for the invariants (one review per user per bathroom, one current code per bathroom, one verification per user per code version, one open report per reporter per target, idempotent create keyed on a client request id). Migrations in `src/server/migrations`.
-- **Auth:** scrypt password hashes, random session tokens stored only as SHA-256 hashes, `HttpOnly; SameSite=Lax` cookies (`Secure` in production), same-origin check on every mutating request, per-route rate limits.
+- **Postgres** through one small async layer (`src/server/db.ts`): Supabase via `postgres` (transaction pooler) in connected mode, embedded PGlite for demo and tests. CHECK constraints and unique indexes hold the invariants (one review per user per bathroom, one current code per bathroom, one verification per user per code version, one open report per reporter per target, idempotent create keyed on a client request id). Writes are serialized with a transaction-scoped advisory lock. Row-level security is on for every table with no policies, so the public Supabase key cannot reach Stall's data.
+- **Auth:** Supabase Auth (`@supabase/ssr`) with cookie sessions verified on the server (`getClaims`), an email-link callback at `/auth/callback` (only same-site redirects), and a `users` profile row keyed by the Supabase user id. Same-origin check on every mutating request; per-route rate limits stored in Postgres.
 - **Permissions are enforced on the server** in route handlers and repositories (`src/server/repos`); the UI only mirrors them.
 - **Domain logic** (code lifecycle, opening hours, ranking, validation) is pure TypeScript in `src/domain`, shared by client and server and unit-tested.
 - **Maps:** Leaflet + OpenStreetMap tiles, clustered with supercluster. **Place search:** OpenStreetMap Nominatim, proxied by the server (throttled to 1 req/s, cached), so the browser never calls it directly.
@@ -93,15 +90,16 @@ Pass a database path as a third argument if you set `DATABASE_PATH`.
 
 Not deployed. Before you deploy, know these constraints:
 
-- **Single node, persistent disk.** SQLite lives on local disk: use one instance with a persistent volume (a VM, Fly.io with a volume, Railway with a volume, a VPS). Serverless platforms with ephemeral file systems (e.g. Vercel functions) will lose data. Back up the `.sqlite` file (`sqlite3 stall.sqlite ".backup backup.sqlite"` or volume snapshots).
-- **Rate limits are in memory**, per process, reset on restart. The client key comes from `X-Forwarded-For`; run behind a proxy that overwrites that header, or limits can be evaded.
+- **Hosting:** data lives in Supabase, so the app is stateless and runs on Vercel or any Node host. Set the same env values there, and add the production `/auth/callback` URL to Supabase's Redirect URLs.
+- **Rate limits** are stored in Postgres and shared across instances. The client key comes from `X-Forwarded-For`; run behind a proxy that overwrites that header, or limits can be evaded.
+- **Email:** configure custom SMTP in Supabase before launch (see above).
 - **Third-party services:** the public OSM tile server and public Nominatim have strict usage policies (light use, identifying User-Agent). For real traffic set `GEOCODER_CONTACT` and switch `NEXT_PUBLIC_MAP_TILE_URL` / `NOMINATIM_URL` to a paid or self-hosted provider.
 - Set `APP_URL` if the app sits behind a proxy that changes the Host header, so the same-origin check passes.
 - Serve over HTTPS (session cookies are `Secure` in production builds).
 
 ## Known limitations
 
-- **No password reset or email verification** — there is no email provider. A lost password means a lost account (a moderator cannot reset it). Add an email provider before a public launch.
+- The Supabase sign-up, confirm and reset flows are not covered by automated tests (they need a live project); test them by hand after connecting.
 - No OAuth / social sign-in.
 - No photo uploads.
 - Moderation is a single queue; there is no appeals flow, notifications or moderator-to-user messaging.
@@ -114,7 +112,7 @@ Not deployed. Before you deploy, know these constraints:
 ```
 src/app            routes (pages + /api handlers)
 src/domain         pure rules: codes, hours, ranking, validation, types
-src/server         db, auth, config, rate limits, geocoder, seed, repos/
+src/server         db (Postgres/PGlite), auth (Supabase), config, rate limits, geocoder, seed, repos/
 src/features       UI by feature: discovery, bathroom, contribute, auth, profile, moderation, map, shell
 src/ui             design-system primitives
 tests              Vitest suites

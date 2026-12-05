@@ -26,14 +26,14 @@ export default function Page() {
       <h2>Accounts</h2>
       <ul>
         <li>An account needs an email, a password and a display name. Your email is private and never shown to other people.</li>
-        <li>Passwords are stored as salted scrypt hashes. Sessions use a secure, HTTP-only cookie.</li>
+        <li>Sign-in is provided by Supabase Auth. Stall never sees your password; Supabase stores it as a salted hash. Sessions use secure, HTTP-only cookies.</li>
+        <li>We email you only to confirm your address and, if you ask, to reset your password.</li>
         <li>Your display name appears on reviews and listings you added. Your full contribution history is visible only to you.</li>
-        <li>We don&apos;t send email, so there&apos;s currently no email-based password reset.</li>
       </ul>
       <h2 id="deletion">Deleting your account</h2>
       <p>Deleting your account (from your profile) happens immediately, in one step:</p>
       <ul>
-        <li>Removed: your email, password, display name, sessions, saved bathrooms, and all of your reviews (averages update right away).</li>
+        <li>Removed: your sign-in (email and password, deleted from Supabase Auth), display name, sessions, saved bathrooms, and all of your reviews (averages update right away).</li>
         <li>Kept, attributed to “Former contributor”: bathrooms you added, codes you shared, code confirmations, feature reports and edit history — these are community facts that keep the map useful.</li>
         <li>Reports you filed stay in the moderation queue without your name.</li>
       </ul>

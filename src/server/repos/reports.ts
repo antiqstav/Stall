@@ -18,27 +18,27 @@ export type ReportResult = {
  * item immediately while it is reviewed. Reviews are also hidden once
  * `reviewReportHideThreshold` different people report them.
  */
-export function createReport(
+export async function createReport(
   user: SessionUser,
   input: { targetType: ReportTarget; targetId: string; reason: string; details?: string | null },
-): ReportResult {
-  return tx(() => {
+): Promise<ReportResult> {
+  return await tx(async () => {
     let bathroomId: string;
     if (input.targetType === "bathroom") {
-      const b = one<{ id: string }>("SELECT id FROM bathrooms WHERE id = ? AND listing_status != 'removed'", input.targetId);
+      const b = await one<{ id: string }>("SELECT id FROM bathrooms WHERE id = ? AND listing_status != 'removed'", input.targetId);
       if (!b) throw notFound();
       bathroomId = b.id;
     } else if (input.targetType === "review") {
-      const r = one<{ bathroom_id: string }>("SELECT bathroom_id FROM reviews WHERE id = ?", input.targetId);
+      const r = await one<{ bathroom_id: string }>("SELECT bathroom_id FROM reviews WHERE id = ?", input.targetId);
       if (!r) throw notFound("That review");
       bathroomId = r.bathroom_id;
     } else {
-      const c = one<{ bathroom_id: string }>("SELECT bathroom_id FROM access_code_versions WHERE id = ?", input.targetId);
+      const c = await one<{ bathroom_id: string }>("SELECT bathroom_id FROM access_code_versions WHERE id = ?", input.targetId);
       if (!c) throw notFound("That code");
       bathroomId = c.bathroom_id;
     }
 
-    const open = one<{ id: string }>(
+    const open = await one<{ id: string }>(
       "SELECT id FROM reports WHERE target_type = ? AND target_id = ? AND reporter_id = ? AND state = 'open'",
       input.targetType,
       input.targetId,
@@ -47,7 +47,7 @@ export function createReport(
     if (open) return { reportId: open.id, alreadyReported: true, publicChange: "none" };
 
     const id = newId();
-    run(
+    await run(
       `INSERT INTO reports (id, target_type, target_id, bathroom_id, reason, details, reporter_id, state, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
       id,
@@ -63,16 +63,16 @@ export function createReport(
     let publicChange: ReportResult["publicChange"] = "none";
     const immediate = IMMEDIATE_HIDE_REASONS.includes(input.reason as ReportReason);
     if (input.targetType === "code" && immediate) {
-      const res = run("UPDATE access_code_versions SET hidden_pending_review = 1 WHERE id = ? AND state = 'current'", input.targetId);
+      const res = await run("UPDATE access_code_versions SET hidden_pending_review = 1 WHERE id = ? AND state = 'current'", input.targetId);
       if (res.changes) publicChange = "code_hidden";
     }
     if (input.targetType === "review") {
-      const reporters = one<{ n: number }>(
+      const reporters = (await one<{ n: number }>(
         "SELECT COUNT(DISTINCT reporter_id) n FROM reports WHERE target_type = 'review' AND target_id = ? AND state = 'open'",
         input.targetId,
-      )!.n;
+      ))!.n;
       if (immediate || reporters >= getConfig().policy.reviewReportHideThreshold) {
-        const res = run(
+        const res = await run(
           "UPDATE reviews SET moderation_state = 'hidden_pending_review' WHERE id = ? AND moderation_state = 'visible'",
           input.targetId,
         );

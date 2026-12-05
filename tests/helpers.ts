@@ -1,26 +1,33 @@
-import { closeDbForTests, getDb, setClockForTests } from "@/server/db";
+import { all, closeDbForTests, one, setClockForTests } from "@/server/db";
 import { resetConfigForTests } from "@/server/config";
 import { resetBootForTests } from "@/server/http";
 import { createSession, createUser, toSessionUser } from "@/server/auth";
 import type { SessionUser } from "@/domain/types";
 
 export const ORIGIN = "http://localhost:3000";
+export { all, one };
 
-/** Fresh in-memory database in connected mode (no sample data). */
-export function freshDb(mode: "connected" | "demo" = "connected") {
-  closeDbForTests();
+/**
+ * Fresh in-memory Postgres (PGlite) with the real migrations. Auth uses local
+ * sessions: Supabase's own sign-in isn't reachable from tests, so these cover
+ * everything after "who is this user".
+ */
+export async function freshDb(mode: "connected" | "demo" = "connected") {
+  await closeDbForTests();
   process.env.STALL_MODE = mode;
-  process.env.DATABASE_PATH = ":memory:";
+  process.env.PGLITE_DIR = ":memory:";
+  process.env.STALL_AUTH = "local";
+  delete process.env.DATABASE_URL;
   resetConfigForTests();
   resetBootForTests();
   setClockForTests(null);
-  return getDb();
+  await one("SELECT 1"); // open + migrate
 }
 
-export function makeUser(name = "Tester", role: "member" | "moderator" = "member"): SessionUser & { cookie: string } {
-  const id = createUser({ email: `${name.toLowerCase().replace(/\W/g, "")}${Math.random().toString(36).slice(2, 6)}@example.test`, passwordHash: null, displayName: name, role });
-  const row = getDb().prepare("SELECT id, display_name, avatar_hue, role, is_demo, email FROM users WHERE id = ?").get(id) as Parameters<typeof toSessionUser>[0];
-  const { token } = createSession(id);
+export async function makeUser(name = "Tester", role: "member" | "moderator" = "member"): Promise<SessionUser & { cookie: string }> {
+  const id = await createUser({ email: `${name.toLowerCase().replace(/\W/g, "")}${Math.random().toString(36).slice(2, 6)}@example.test`, displayName: name, role });
+  const row = (await one<Parameters<typeof toSessionUser>[0]>("SELECT id, display_name, avatar_hue, role, is_demo, email FROM users WHERE id = ?", id))!;
+  const { token } = await createSession(id);
   return { ...toSessionUser(row), cookie: `stall_session=${token}` };
 }
 
@@ -38,8 +45,7 @@ export function req(path: string, init: { method?: string; body?: unknown; cooki
 
 export const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
-let n = 0;
-export const rid = () => `req-${Date.now().toString(36)}-${(n++).toString(36)}`;
+export const rid = () => `req-${Math.random().toString(36).slice(2)}`;
 
 export function baseBathroom(overrides: Record<string, unknown> = {}) {
   return {

@@ -153,7 +153,7 @@ export type SessionUser = {
   email: string | null;
 };
 
-export type MeResponse = { user: SessionUser | null; mode: "demo" | "connected"; geocoder: string | null };
+export type MeResponse = { user: SessionUser | null; mode: "demo" | "connected"; auth: "supabase" | "local"; geocoder: string | null };
 
 export type DuplicateCandidate = {
   id: string;
