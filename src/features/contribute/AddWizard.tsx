@@ -18,7 +18,7 @@ import {
   type TriState,
   type VenueCategory,
 } from "@/domain/constants";
-import type { LatLng } from "@/domain/geo";
+import { isValidLatLng, type LatLng } from "@/domain/geo";
 import type { WeeklyHours } from "@/domain/hours";
 import type { BathroomDetail, DuplicateCandidate, SearchResult } from "@/domain/types";
 import { accessCodeSchema } from "@/domain/validation";
@@ -220,6 +220,9 @@ function StepLocation({ d, set, error, headingRef, approx }: StepProps & { error
   const [recenter, setRecenter] = useState(0);
   const [initial] = useState<LatLng>(() => {
     try {
+      // From a need zone's "Add a bathroom here".
+      const near = new URLSearchParams(window.location.search).get("near")?.split(",").map(Number);
+      if (near?.length === 2 && isValidLatLng({ lat: near[0], lng: near[1] })) return { lat: near[0], lng: near[1] };
       const v = JSON.parse(sessionStorage.getItem("stall:view") ?? "null");
       if (v && Number.isFinite(v.lat)) return { lat: v.lat, lng: v.lng };
     } catch {

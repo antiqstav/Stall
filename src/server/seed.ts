@@ -1,6 +1,7 @@
 import "server-only";
 import type { Amenity } from "@/domain/constants";
 import { uniformWeek, type WeeklyHours } from "@/domain/hours";
+import { dayIndex, hourIndex, STORE_ZOOM, tileOf } from "@/domain/needZones";
 import { normalizeName } from "@/domain/text";
 import { getConfig } from "./config";
 import { newId, now, one, run, tx } from "./db";
@@ -582,7 +583,35 @@ export async function seedSampleData() {
         }
       }
     }
+    await seedNeedZones();
   });
+}
+
+/**
+ * Sample "looked here" counts so the demo's need-zone layer has something to
+ * show: people per square over 28 days, and one square busier than usual now.
+ */
+const SAMPLE_NEED: { lat: number; lng: number; people: number; surgeNow?: number }[] = [
+  { lat: 45.5215, lng: -122.688, people: 150 },
+  { lat: 45.515, lng: -122.684, people: 60 },
+  { lat: 45.5296, lng: -122.6862, people: 16 },
+  { lat: 45.5265, lng: -122.677, people: 90, surgeNow: 14 },
+];
+
+async function seedNeedZones() {
+  const today = dayIndex(now());
+  const hour = hourIndex(now());
+  for (const spot of SAMPLE_NEED) {
+    const { x, y } = tileOf(spot, STORE_ZOOM);
+    for (let i = 0; i < 28; i++) {
+      const visitors = Math.floor(spot.people / 28) + (i < spot.people % 28 ? 1 : 0);
+      if (visitors) await run("INSERT INTO need_daily (x, y, day, visitors) VALUES (?::int, ?::int, ?::int, ?::int)", x, y, today - i, visitors);
+    }
+    if (spot.surgeNow) {
+      await run("INSERT INTO need_hourly (x, y, hour, visitors) VALUES (?::int, ?::int, ?::int, ?::int)", x, y, hour, spot.surgeNow);
+      for (let d = 1; d <= 7; d++) await run("INSERT INTO need_hourly (x, y, hour, visitors) VALUES (?::int, ?::int, ?::int, 1)", x, y, hour - d * 24);
+    }
+  }
 }
 
 /** Wipe every table and reseed. Refuses to run outside demo mode. */
@@ -592,6 +621,10 @@ export async function resetDemoData() {
     for (const table of [
       "status_checkins",
       "checkin_patterns",
+      "need_daily",
+      "need_hourly",
+      "need_seen",
+      "need_salts",
       "moderation_actions",
       "reports",
       "edit_suggestions",

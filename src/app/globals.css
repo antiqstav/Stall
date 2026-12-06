@@ -273,3 +273,8 @@ dialog.stall-dialog[open] > .dialog-panel {
 }
 .stall-range.is-unrated::-webkit-slider-thumb { border-style: dashed; }
 .stall-range:focus-visible { outline-offset: 0; }
+
+/* Need-zone popup (Leaflet renders it outside React). */
+.stall-need-pop { font: 14px/1.4 inherit; color: var(--ink); }
+.stall-need-pop p { margin: 0 0 6px; }
+.stall-need-pop a { display: inline-block; margin-top: 2px; font-weight: 600; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }

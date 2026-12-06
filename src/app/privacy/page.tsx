@@ -1,3 +1,4 @@
+import { NeedCountToggle } from "@/features/map/NeedCountToggle";
 import { DocPage } from "@/features/shell/DocPage";
 
 export const metadata = { title: "Privacy" };
@@ -14,11 +15,20 @@ export default function Page() {
       <h2>Your location</h2>
       <ul>
         <li>Stall asks for your location only when you tap “Use my location”, and uses it once in your browser to center the map and sort by distance.</li>
-        <li>Your precise location is not sent to Stall&apos;s server or stored. The server receives only the map area you are viewing, which it doesn&apos;t log.</li>
+        <li>Your precise location is not sent to Stall&apos;s server or stored. The server receives only the map area you are viewing to find bathrooms in it, and doesn&apos;t log it. The one exception is the anonymous count described under <a href="#need-zones">Need zones</a>.</li>
         <li>When you add a bathroom using your location, that point is saved as the bathroom&apos;s location — not as a history of where you were.</li>
         <li>To open the map near you without asking, Stall uses the rough area (about city level) that our hosting provider estimates from your IP address. It only sets where the map starts and is not stored or logged.</li>
         <li>Stall never asks for background location.</li>
       </ul>
+      <h2 id="need-zones">Need zones</h2>
+      <ul>
+        <li>To show where people look for bathrooms and few are listed, Stall counts views of the map. When the map stays still at street level for a few seconds, your browser sends the center of the view.</li>
+        <li>The server turns that point into a square a few blocks across and adds 1 to that square&apos;s count for the day and the hour. The point itself, your IP address and your account are not stored.</li>
+        <li>To count each person once per square per day, the server keeps a scrambled code made from your IP address, browser name, the square and a random value that is deleted at the end of each day (UTC). After that, nobody can link the code back to you, and the codes are deleted too.</li>
+        <li>Squares are shown only when at least 10 different people looked in 28 days, and only as a level (some, high, very high), never as a number. Daily counts are deleted after 29 days, hourly ones after 8 days.</li>
+        <li>Your browser sends at most one count per square per day. Nothing is sent if your browser sends Global Privacy Control or Do Not Track, or if you turn it off here:</li>
+      </ul>
+      <NeedCountToggle />
       <h2>Map and search providers</h2>
       <ul>
         <li>Map tiles load from OpenStreetMap&apos;s tile servers (or the provider configured by the operator). Like any web map, the tile server sees which map area your browser requests.</li>

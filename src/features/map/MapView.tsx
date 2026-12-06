@@ -4,6 +4,7 @@ import type * as Leaflet from "leaflet";
 import Supercluster from "supercluster";
 import type { BBox, LatLng } from "@/domain/geo";
 import { isOutOfService } from "@/domain/liveStatus";
+import { NEED_LABELS, NEED_STYLE, tileBBox, type NeedCell } from "@/domain/needZones";
 import type { BathroomSummary } from "@/domain/types";
 import { useLatest } from "@/lib/useLatest";
 import { loadLeaflet, TILE_ATTRIBUTION, TILE_URL } from "./leaflet";
@@ -22,6 +23,11 @@ type Props = {
   onMoveEnd: (bbox: BBox, center: LatLng, zoom: number) => void;
   onReady: (bbox: BBox) => void;
   onError: (kind: "load" | "tiles") => void;
+  /** Need-zone squares to shade, or null when the layer is off. */
+  needCells?: NeedCell[] | null;
+  /** Height of overlays covering the top of the map, in px, so popups pan clear of them. */
+  topInset?: number;
+  onNeedPopup?: (open: boolean) => void;
   className?: string;
   /** Lifts Leaflet's bottom controls (attribution must stay visible) above overlays such as the mobile sheet. */
   bottomInset?: string;
@@ -45,6 +51,10 @@ export function MapView(props: Props) {
   const L = useRef<typeof Leaflet | null>(null);
   const layer = useRef<Leaflet.LayerGroup | null>(null);
   const me = useRef<Leaflet.Marker | null>(null);
+  const needLayer = useRef<Leaflet.LayerGroup | null>(null);
+  /** What's drawn, and which square's popup is open, so a redraw doesn't close it. */
+  const needDrawn = useRef("");
+  const needOpen = useRef<string | null>(null);
   const latest = useLatest(props);
 
   // Create the map once.
@@ -72,6 +82,7 @@ export function MapView(props: Props) {
           if (failed >= 6 && loaded === 0) latest.current.onError("tiles");
         });
         tiles.addTo(m);
+        needLayer.current = lib.layerGroup().addTo(m);
         layer.current = lib.layerGroup().addTo(m);
         m.on("moveend", () => {
           latest.current.onMoveEnd(boundsToBBox(m.getBounds()), m.getCenter(), m.getZoom());
@@ -79,6 +90,7 @@ export function MapView(props: Props) {
         });
         map.current = m;
         render();
+        renderNeeds();
         latest.current.onReady(boundsToBBox(m.getBounds()));
       })
       .catch(() => latest.current.onError("load"));
@@ -89,6 +101,65 @@ export function MapView(props: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function renderNeeds() {
+    const lib = L.current;
+    const group = needLayer.current;
+    if (!lib || !group) return;
+    const cells = latest.current.needCells ?? [];
+    const keyOf = (c: NeedCell) => `${c.z}/${c.x}/${c.y}`;
+    const sig = cells.map((c) => `${keyOf(c)}:${c.level}:${c.surge}`).join("|");
+    if (sig === needDrawn.current) return;
+    needDrawn.current = sig;
+    const reopen = needOpen.current;
+    group.clearLayers();
+    for (const c of cells) {
+      const b = tileBBox(c.z, c.x, c.y);
+      const center = { lat: (b.north + b.south) / 2, lng: (b.east + b.west) / 2 };
+      const title = c.level ? NEED_LABELS[c.level] : "Busier than usual";
+      const lines = [
+        c.level ? "Many people look for a bathroom around here, and few are listed nearby." : "",
+        c.surge ? "More people than usual are looking here right now." : "",
+      ].filter(Boolean);
+      const html =
+        `<div class="stall-need-pop"><p class="font-bold">${esc(title)}</p>` +
+        lines.map((l) => `<p>${esc(l)}</p>`).join("") +
+        `<a href="/add?near=${center.lat.toFixed(5)},${center.lng.toFixed(5)}">Know one? Add a bathroom here</a></div>`;
+      const rect = lib
+        .rectangle(
+          [
+            [b.south, b.west],
+            [b.north, b.east],
+          ],
+          {
+            stroke: c.surge,
+            color: NEED_STYLE.stroke,
+            weight: 2,
+            dashArray: "5 4",
+            fillColor: NEED_STYLE.fill,
+            fillOpacity: c.level ? NEED_STYLE.opacity[c.level] : 0,
+            interactive: true,
+          },
+        )
+        // Pan so the popup clears the overlays along the top of the map (search bar, Need zones button).
+        .bindPopup(html, { maxWidth: 260, autoPanPaddingTopLeft: lib.point(16, latest.current.topInset ?? 16) })
+        .on("popupopen", () => {
+          needOpen.current = keyOf(c);
+          latest.current.onNeedPopup?.(true);
+        })
+        .on("popupclose", () => {
+          if (needOpen.current === keyOf(c)) needOpen.current = null;
+          latest.current.onNeedPopup?.(false);
+        })
+        .addTo(group);
+      if (reopen === keyOf(c)) rect.openPopup();
+    }
+  }
+
+  useEffect(() => {
+    renderNeeds();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.needCells]);
 
   function render() {
     const lib = L.current;

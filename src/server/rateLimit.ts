@@ -18,6 +18,7 @@ export const LIMITS = {
   review: { max: 30, windowMs: 60 * 60_000 },
   report: { max: 30, windowMs: 60 * 60_000 },
   save: { max: 200, windowMs: 60 * 60_000 },
+  needPing: { max: 60, windowMs: 60 * 60_000 },
   demoReset: { max: 10, windowMs: 60 * 60_000 },
 } as const;
 

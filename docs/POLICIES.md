@@ -99,6 +99,14 @@ Rules:
 - Live status shows the usual line for the current hour only when nobody has checked in recently; a live report always wins.
 - When duplicates are merged, the totals move to the kept listing. Deleting an account deletes its pending check-ins before they are folded in.
 
+## Need zones
+
+- The map counts anonymous "looked here" pings: the browser sends the center of a street-level view held still for 4 seconds, at most once per ~400 m square per day. The server stores only the square (map tile x/y at zoom 16) and adds 1 to its daily and hourly counts; coordinates, IPs and accounts are never stored.
+- Each person counts once per square per day, using a hash of IP, user agent and square with a random salt that is deleted daily (with the hashes). Requests with Global Privacy Control, Do Not Track or a bot user agent are ignored, and the privacy page has a per-browser opt-out.
+- A square is shown only with at least 10 people in 28 days [`NEED.minPeople`], and only as a level: need = people ÷ (1 + nearby listings); some ≥ 10, high ≥ 30, very high ≥ 100. Public listings count 1, others 0.5; listings in the 8 squares around count half.
+- "Busier than usual": at least 8 people in the last 2 hours and at least 3 × the usual for those hours (previous 7 days) + 3.
+- Kept: daily counts 29 days, hourly counts 8 days, salts and hashes 1 day. Full design: [NEED_ZONES.md](NEED_ZONES.md).
+
 ## Reports and moderation
 
 - Report reasons — listing: temporarily closed, permanently closed, wrong location, duplicate, not a bathroom, other. Review: harassment, personal information, spam, off-topic, misleading, other. Code: restricted code, personal information, other.

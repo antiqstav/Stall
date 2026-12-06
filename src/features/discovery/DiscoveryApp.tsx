@@ -18,10 +18,12 @@ import { useAuth } from "../auth/AuthProvider";
 import { BathroomDetailView } from "../bathroom/BathroomDetailView";
 import { codeLabel, directionsUrl, displayName, openLabel } from "../bathroom/labels";
 import { MapView, type FlyRequest } from "../map/MapView";
+import { cancelNeedPing, scheduleNeedPing } from "../map/needPing";
 import { UserMenu } from "../shell/UserMenu";
 import { FilterBar } from "./FilterBar";
 import { activeFilterCount, EMPTY_FILTERS, filtersToQuery, type Filters } from "./filters";
 import { MobileSheet, type SheetState } from "./MobileSheet";
+import { NeedZonesControl, useNeedZones } from "./NeedZones";
 import { ResultCard, ResultCardSkeleton, type DistanceInfo } from "./ResultCard";
 import { SearchBox } from "./SearchBox";
 
@@ -58,6 +60,9 @@ export function DiscoveryApp({ approx = null }: { approx?: LatLng | null }) {
   const [list, setList] = useState<ListState>({ status: "idle", results: [], total: 0, truncated: false, tooWide: false });
   const [searched, setSearched] = useState<BBox | null>(null);
   const [current, setCurrent] = useState<BBox | null>(null);
+  const [view, setView] = useState<{ bbox: BBox; zoom: number } | null>(null);
+  const needs = useNeedZones(view);
+  useEffect(() => cancelNeedPing, []);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [sort, setSort] = useState<SortMode>("best");
   const [selected, setSelected] = useState<string | null>(null);
@@ -209,6 +214,8 @@ export function DiscoveryApp({ approx = null }: { approx?: LatLng | null }) {
   const onMoveEnd = useCallback(
     (bbox: BBox, center: LatLng, zoom: number) => {
       setCurrent(bbox);
+      setView({ bbox, zoom });
+      scheduleNeedPing(center, zoom);
       try {
         sessionStorage.setItem(VIEW_KEY, JSON.stringify({ ...center, zoom }));
       } catch {
@@ -344,8 +351,13 @@ export function DiscoveryApp({ approx = null }: { approx?: LatLng | null }) {
         if (!isDesktop) setSheet("peek");
       }}
       onMoveEnd={onMoveEnd}
+      needCells={needs.cells}
+      topInset={isDesktop ? 72 : 230}
+      onNeedPopup={needs.setPopupOpen}
       onReady={(bbox) => {
         setCurrent(bbox);
+        setView({ bbox, zoom: initialView.zoom });
+        scheduleNeedPing(initialView.center, initialView.zoom);
         void fetchArea(bbox);
       }}
       onError={(k) => setMapFailed(k)}
@@ -413,6 +425,11 @@ export function DiscoveryApp({ approx = null }: { approx?: LatLng | null }) {
             </div>
           )}
           {searchAreaButton}
+          {!mapFailed && (
+            <div className="absolute top-3 right-3 z-[700]">
+              <NeedZonesControl {...needs} />
+            </div>
+          )}
         </div>
       </div>
     );
@@ -444,6 +461,9 @@ export function DiscoveryApp({ approx = null }: { approx?: LatLng | null }) {
         <div className="absolute inset-0">
           {map}
           {searchAreaButton && <div className="absolute inset-x-0 top-[124px] z-[700]">{searchAreaButton}</div>}
+          <div className="absolute right-3 top-[124px] z-[700]">
+            <NeedZonesControl {...needs} compact />
+          </div>
           <div className="absolute right-3 z-[750] transition-[bottom]" style={{ bottom: sheet === "peek" ? 184 : sheet === "half" ? "calc(52dvh + 16px)" : 184 }}>
             {locateButton}
           </div>

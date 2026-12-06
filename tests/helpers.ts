@@ -31,8 +31,11 @@ export async function makeUser(name = "Tester", role: "member" | "moderator" = "
   return { ...toSessionUser(row), cookie: `stall_session=${token}` };
 }
 
-export function req(path: string, init: { method?: string; body?: unknown; cookie?: string; origin?: string | null } = {}) {
-  const headers: Record<string, string> = { host: "localhost:3000" };
+export function req(
+  path: string,
+  init: { method?: string; body?: unknown; cookie?: string; origin?: string | null; headers?: Record<string, string> } = {},
+) {
+  const headers: Record<string, string> = { host: "localhost:3000", ...init.headers };
   if (init.body !== undefined) headers["content-type"] = "application/json";
   if (init.cookie) headers.cookie = init.cookie;
   if (init.origin !== null && init.method && init.method !== "GET") headers.origin = init.origin ?? ORIGIN;

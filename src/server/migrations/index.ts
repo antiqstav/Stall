@@ -311,4 +311,40 @@ CREATE TABLE checkin_patterns (
 ALTER TABLE checkin_patterns ENABLE ROW LEVEL SECURITY;
 `,
   },
+  {
+    // Need zones: anonymous "looked here" counts per map square (tile x, y at
+    // zoom 16). Days and hours are integers since 1970. See docs/NEED_ZONES.md.
+    id: "0007_need_zones",
+    sql: `
+CREATE TABLE need_salts (
+  day INTEGER PRIMARY KEY,
+  salt TEXT NOT NULL
+);
+CREATE TABLE need_seen (
+  k TEXT PRIMARY KEY,
+  day INTEGER NOT NULL
+);
+CREATE INDEX need_seen_day ON need_seen(day);
+CREATE TABLE need_daily (
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL,
+  day INTEGER NOT NULL,
+  visitors INTEGER NOT NULL,
+  PRIMARY KEY (x, y, day)
+);
+CREATE INDEX need_daily_day ON need_daily(day);
+CREATE TABLE need_hourly (
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL,
+  hour INTEGER NOT NULL,
+  visitors INTEGER NOT NULL,
+  PRIMARY KEY (x, y, hour)
+);
+CREATE INDEX need_hourly_hour ON need_hourly(hour);
+ALTER TABLE need_salts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE need_seen ENABLE ROW LEVEL SECURITY;
+ALTER TABLE need_daily ENABLE ROW LEVEL SECURITY;
+ALTER TABLE need_hourly ENABLE ROW LEVEL SECURITY;
+`,
+  },
 ];
