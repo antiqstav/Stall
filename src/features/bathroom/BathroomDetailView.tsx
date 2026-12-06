@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Flag,
+  Layers,
   MapPin,
   Navigation,
   Pencil,
@@ -35,6 +36,7 @@ import { cx } from "@/ui/cx";
 import { AuthCancelled, useAuth } from "../auth/AuthProvider";
 import { DistanceText, type DistanceInfo } from "../discovery/ResultCard";
 import { CodeCard } from "./CodeCard";
+import { hasIndoor, indoorLine } from "@/domain/indoor";
 import { isOutOfService } from "@/domain/liveStatus";
 import { accessLabel, appleMapsUrl, codeLabel, directionsUrl, displayName, liveLabel, openLabel, osmUrl } from "./labels";
 import { LiveStatusCard, wentKey } from "./LiveStatusCard";
@@ -302,19 +304,7 @@ function Detail({
         <CodeCard b={b} onChanged={reload} />
 
         {/* 3. Finding it */}
-        {(b.findingInstructions || b.label) && (
-          <section aria-labelledby="find-h" className="rounded-[var(--radius-lg)] border border-line bg-surface p-4">
-            <h2 id="find-h" className="flex items-center gap-2 font-bold text-ink">
-              <MapPin className="size-5 text-ink-2" aria-hidden /> Finding it
-            </h2>
-            {b.label && <p className="mt-1 font-semibold text-ink">{b.label}</p>}
-            {b.findingInstructions ? (
-              <p className="mt-1 text-[15px] text-ink whitespace-pre-line break-words">{b.findingInstructions}</p>
-            ) : (
-              <p className="mt-1 text-[14px] text-ink-3">No directions inside the venue yet.</p>
-            )}
-          </section>
-        )}
+        <FindingIt b={b} />
 
         {/* 4. Amenities and hours */}
         <Amenities b={b} />
@@ -330,15 +320,24 @@ function Detail({
               Other bathrooms at {b.name}
             </h2>
             <ul className="mt-2 divide-y divide-line">
-              {b.siblings.map((s) => (
-                <li key={s.id}>
-                  <Link href={`/b/${s.ref}`} className="flex justify-between gap-3 py-2.5 text-[15px] font-semibold text-accent hover:underline">
-                    {s.label ?? "Unlabeled bathroom"}
-                    <span aria-hidden>→</span>
-                  </Link>
-                </li>
-              ))}
+              {b.siblings.map((s) => {
+                const where = indoorLine(s.floor, s.zone);
+                return (
+                  <li key={s.id}>
+                    <Link href={`/b/${s.ref}`} className="flex items-center justify-between gap-3 py-2.5 hover:underline">
+                      <span>
+                        <span className="block text-[15px] font-semibold text-accent">{s.label ?? "Unlabeled bathroom"}</span>
+                        {where && <span className="block text-[13px] text-ink-3">{where}</span>}
+                      </span>
+                      <span aria-hidden className="text-accent">→</span>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
+            <Link href={`/v/${b.venueRef}`} className="mt-1 inline-flex items-center gap-1 text-[14px] font-semibold text-accent hover:underline">
+              <Layers className="size-4" aria-hidden /> All {b.siblings.length + 1} by floor
+            </Link>
           </section>
         )}
 
@@ -388,6 +387,60 @@ function Detail({
       </div>
       <ReportDialog open={reportOpen} onClose={() => setReportOpen(false)} targetType="bathroom" targetId={b.id} onReported={reload} />
     </article>
+  );
+}
+
+function FindingIt({ b }: { b: BathroomDetail }) {
+  const where = indoorLine(b.indoor.floor, b.indoor.zone);
+  if (!hasIndoor(b.indoor) && !b.findingInstructions && !b.label) return null;
+  return (
+    <section aria-labelledby="find-h" className="rounded-[var(--radius-lg)] border border-line bg-surface p-4">
+      <h2 id="find-h" className="flex items-center gap-2 font-bold text-ink">
+        <MapPin className="size-5 text-ink-2" aria-hidden /> Finding it
+      </h2>
+      {b.label && <p className="mt-1 font-semibold text-ink">{b.label}</p>}
+      {(where || b.indoor.entrance) && (
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[14.5px]">
+          {b.indoor.floor && (
+            <>
+              <dt className="text-ink-3">Floor</dt>
+              <dd className="font-semibold text-ink break-words">{b.indoor.floor}</dd>
+            </>
+          )}
+          {b.indoor.zone && (
+            <>
+              <dt className="text-ink-3">Area</dt>
+              <dd className="font-semibold text-ink break-words">{b.indoor.zone}</dd>
+            </>
+          )}
+          {b.indoor.entrance && (
+            <>
+              <dt className="text-ink-3">Entrance</dt>
+              <dd className="font-semibold text-ink break-words">{b.indoor.entrance}</dd>
+            </>
+          )}
+        </dl>
+      )}
+      {b.indoor.steps.length > 0 && (
+        <ol className="mt-3 space-y-2" aria-label="Steps from the entrance">
+          {b.indoor.steps.map((step, i) => (
+            <li key={i} className="flex gap-2.5 text-[15px] text-ink">
+              <span className="grid place-items-center size-6 shrink-0 rounded-full bg-accent-soft text-accent-ink text-[13px] font-bold tabular" aria-hidden>
+                {i + 1}
+              </span>
+              <span className="pt-0.5 break-words">{step}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {b.findingInstructions && <p className="mt-3 text-[15px] text-ink whitespace-pre-line break-words">{b.findingInstructions}</p>}
+      {!hasIndoor(b.indoor) && !b.findingInstructions && <p className="mt-1 text-[14px] text-ink-3">No directions inside the venue yet.</p>}
+      {!b.indoor.steps.length && b.listingStatus !== "merged" && (
+        <Link href={`/b/${b.ref}/edit`} className="mt-2 inline-block text-[13.5px] font-semibold text-accent hover:underline">
+          {hasIndoor(b.indoor) || b.findingInstructions ? "Add step-by-step directions" : "Add directions inside"}
+        </Link>
+      )}
+    </section>
   );
 }
 

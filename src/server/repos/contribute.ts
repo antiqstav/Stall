@@ -145,10 +145,11 @@ export async function createBathroom(user: SessionUser, input: CreateBathroomInp
     const bathroomHours = input.venueId && b.hours ? b.hours : null;
     const id = newId();
     await run(
-      `INSERT INTO bathrooms (id, venue_id, label, label_norm, lat, lng, finding_instructions, access_type, purchase_required,
+      `INSERT INTO bathrooms (id, venue_id, label, label_norm, lat, lng, finding_instructions, floor, zone, entrance, steps_json,
+                              access_type, purchase_required,
                               fee_status, fee_amount_minor, fee_currency, fee_note, access_method, hours_json, hours_updated_at,
                               details_confirmed_at, created_by, client_request_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       venueId,
       b.label ?? null,
@@ -156,6 +157,10 @@ export async function createBathroom(user: SessionUser, input: CreateBathroomInp
       point.lat,
       point.lng,
       b.findingInstructions ?? null,
+      b.indoor?.floor ?? null,
+      b.indoor?.zone ?? null,
+      b.indoor?.entrance ?? null,
+      stepsJson(b.indoor?.steps),
       b.accessType,
       b.purchaseRequired,
       b.fee?.status ?? "unknown",
@@ -187,6 +192,8 @@ export async function createBathroom(user: SessionUser, input: CreateBathroomInp
     return { id, replayed: false };
   });
 }
+
+const stepsJson = (steps: string[] | undefined) => (steps?.length ? JSON.stringify(steps) : null);
 
 /** Fields that change identity/location. They always go to moderator review. */
 const REVIEW_REQUIRED = ["name", "category", "addressLine", "point"] as const;
@@ -228,6 +235,10 @@ export async function editBathroom(user: SessionUser, bathroomId: string, input:
     if (apply("findingInstructions")) {
       sets.push("finding_instructions = ?");
       params.push(c.findingInstructions ?? null);
+    }
+    if (apply("indoor") && c.indoor) {
+      sets.push("floor = ?", "zone = ?", "entrance = ?", "steps_json = ?");
+      params.push(c.indoor.floor ?? null, c.indoor.zone ?? null, c.indoor.entrance ?? null, stepsJson(c.indoor.steps));
     }
     if (apply("accessType")) {
       sets.push("access_type = ?");

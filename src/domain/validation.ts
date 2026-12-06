@@ -16,6 +16,7 @@ import {
   VERIFY_FAIL_REASONS,
 } from "./constants";
 import { normalizeCodeInput } from "./codePolicy";
+import { INDOOR_LIMITS } from "./indoor";
 import { CHECKIN_STATES, WAITS } from "./liveStatus";
 import { isValidTimezone, validateHours, type WeeklyHours } from "./hours";
 import { cleanLine, cleanMultiline } from "./text";
@@ -126,9 +127,25 @@ export const venueInputSchema = z.object({
   hours: hoursSchema.optional(),
 });
 
+/** Floor, zone, entrance and ordered steps. Blank steps are dropped. */
+export const indoorSchema = z.object({
+  floor: optionalLine(INDOOR_LIMITS.floorMax),
+  zone: optionalLine(INDOOR_LIMITS.zoneMax),
+  entrance: optionalLine(INDOOR_LIMITS.entranceMax),
+  steps: z
+    .array(z.string().transform(cleanLine).pipe(z.string().max(INDOOR_LIMITS.stepMax, `Keep each step under ${INDOOR_LIMITS.stepMax} characters.`)))
+    .max(INDOOR_LIMITS.stepsMax + 4)
+    .transform((a) => a.filter(Boolean))
+    .pipe(z.array(z.string()).max(INDOOR_LIMITS.stepsMax, `Use at most ${INDOOR_LIMITS.stepsMax} steps.`))
+    .optional()
+    .default([]),
+});
+export type IndoorInput = z.infer<typeof indoorSchema>;
+
 export const bathroomFieldsSchema = z.object({
   label: optionalLine(LIMITS.labelMax),
   findingInstructions: optionalText(LIMITS.instructionsMax),
+  indoor: indoorSchema.optional(),
   accessType: z.enum(ACCESS_TYPES).default("unknown"),
   purchaseRequired: z.enum(TRI_STATES).default("unknown"),
   fee: feeSchema.optional(),
@@ -179,6 +196,7 @@ export const editBathroomSchema = z.object({
       point: z.object({ lat: latSchema, lng: lngSchema }).optional(),
       label: optionalLine(LIMITS.labelMax),
       findingInstructions: optionalText(LIMITS.instructionsMax),
+      indoor: indoorSchema.optional(),
       accessType: z.enum(ACCESS_TYPES).optional(),
       purchaseRequired: z.enum(TRI_STATES).optional(),
       fee: feeSchema.optional(),

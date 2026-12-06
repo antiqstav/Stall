@@ -18,6 +18,7 @@ const TZ = "America/Los_Angeles";
 type SeedBathroom = {
   label?: string;
   instructions?: string;
+  indoor?: { floor?: string; zone?: string; entrance?: string; steps?: string[] };
   access: "public" | "customers_only" | "permission_required" | "unknown";
   purchase: "yes" | "no" | "unknown";
   fee?: { status: "free" | "paid" | "unknown"; amountMinor?: number; currency?: string; note?: string };
@@ -60,6 +61,7 @@ const VENUES: SeedVenue[] = [
       {
         label: "Ground floor, by the children's area",
         instructions: "Walk past the front desk and turn left at the picture books. Doors are on the right.",
+        indoor: { floor: "Ground floor", zone: "Children's area", entrance: "Main doors on Larkspur Way" },
         access: "public",
         purchase: "no",
         fee: { status: "free" },
@@ -74,7 +76,12 @@ const VENUES: SeedVenue[] = [
       },
       {
         label: "Level 2, near the study rooms",
-        instructions: "Take the elevator to 2. Single-user room at the end of the hallway past the study rooms.",
+        indoor: {
+          floor: "Level 2",
+          zone: "Study rooms",
+          entrance: "Main doors on Larkspur Way",
+          steps: ["Take the elevator behind the front desk to Level 2", "Turn right out of the elevator", "Walk past the study rooms", "Single-user room at the end of the hallway"],
+        },
         access: "public",
         purchase: "no",
         fee: { status: "free" },
@@ -161,6 +168,7 @@ const VENUES: SeedVenue[] = [
     bathrooms: [
       {
         label: "Main concourse, platform 1 side",
+        indoor: { floor: "Main concourse", zone: "Platform 1 side" },
         instructions: "Coin and card turnstile next to the ticket machines.",
         access: "public",
         purchase: "no",
@@ -290,6 +298,12 @@ const VENUES: SeedVenue[] = [
     bathrooms: [
       {
         label: "Lower level, behind the noodle counter",
+        indoor: {
+          floor: "Lower level",
+          zone: "Food court",
+          entrance: "Main doors on Meridian Ave",
+          steps: ["Take the escalator down to the lower level", "Walk through the food court toward the noodle counter", "Hallway on the left just past it"],
+        },
         access: "public",
         purchase: "no",
         fee: { status: "free" },
@@ -340,6 +354,7 @@ const VENUES: SeedVenue[] = [
     bathrooms: [
       {
         label: "Lobby, beside the elevators",
+        indoor: { floor: "Lobby" },
         instructions: "Check with the front desk first.",
         access: "permission_required",
         purchase: "no",
@@ -418,10 +433,11 @@ export async function seedSampleData() {
         const lat = v.lat + bi * 0.00012;
         const lng = v.lng + bi * 0.00008;
         await ins(
-          `INSERT INTO bathrooms (id, venue_id, label, label_norm, lat, lng, finding_instructions, access_type, purchase_required,
+          `INSERT INTO bathrooms (id, venue_id, label, label_norm, lat, lng, finding_instructions, floor, zone, entrance, steps_json,
+                                  access_type, purchase_required,
                                   fee_status, fee_amount_minor, fee_currency, fee_note, access_method, hours_json, details_confirmed_at,
                                   is_sample, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
           id,
           venueId,
           b.label ?? null,
@@ -429,6 +445,10 @@ export async function seedSampleData() {
           lat,
           lng,
           b.instructions ?? null,
+          b.indoor?.floor ?? null,
+          b.indoor?.zone ?? null,
+          b.indoor?.entrance ?? null,
+          b.indoor?.steps?.length ? JSON.stringify(b.indoor.steps) : null,
           b.access,
           b.purchase,
           b.fee?.status ?? "unknown",

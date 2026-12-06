@@ -43,6 +43,11 @@ export function bathroomRef(id: string, name: string, label?: string | null): st
   return `${id}-${slugify(label ? `${name} ${label}` : name)}`;
 }
 
+/** Venue route reference: `<id>-<slug>`. */
+export function venueRef(id: string, name: string): string {
+  return `${id}-${slugify(name)}`;
+}
+
 export function idFromRef(ref: string): string {
   return decodeURIComponent(ref).split("-")[0];
 }

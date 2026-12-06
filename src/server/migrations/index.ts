@@ -281,4 +281,15 @@ CREATE INDEX status_checkins_time ON status_checkins(updated_at);
 ALTER TABLE status_checkins ENABLE ROW LEVEL SECURITY;
 `,
   },
+  {
+    // Indoor directions: floor, wing or zone, which entrance, and ordered
+    // steps (a JSON array of short strings). "How to find it" stays as notes.
+    id: "0005_indoor_directions",
+    sql: `
+ALTER TABLE bathrooms ADD COLUMN floor TEXT CHECK (floor IS NULL OR length(floor) <= 40);
+ALTER TABLE bathrooms ADD COLUMN zone TEXT CHECK (zone IS NULL OR length(zone) <= 60);
+ALTER TABLE bathrooms ADD COLUMN entrance TEXT CHECK (entrance IS NULL OR length(entrance) <= 120);
+ALTER TABLE bathrooms ADD COLUMN steps_json TEXT CHECK (steps_json IS NULL OR length(steps_json) <= 2000);
+`,
+  },
 ];

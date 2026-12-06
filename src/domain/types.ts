@@ -12,6 +12,7 @@ import type {
   VenueCategory,
 } from "./constants";
 import type { CodeStatus } from "./codePolicy";
+import type { IndoorDirections } from "./indoor";
 import type { CheckinState, LiveStatus, Wait } from "./liveStatus";
 import type { WeeklyHours } from "./hours";
 
@@ -55,6 +56,9 @@ export type BathroomSummary = {
   venueId: string;
   name: string;
   label: string | null;
+  /** Where it is inside the venue, for "Level 2 · East wing" on cards. */
+  floor: string | null;
+  zone: string | null;
   category: VenueCategory;
   lat: number;
   lng: number;
@@ -127,6 +131,7 @@ export type BathroomDetail = BathroomSummary & {
   };
   bathroomHours: WeeklyHours | null;
   findingInstructions: string | null;
+  indoor: IndoorDirections;
   fee: { status: FeeStatus; amountMinor: number | null; currency: string | null; note: string | null };
   statusNote: string | null;
   mergedIntoRef: string | null;
@@ -136,7 +141,9 @@ export type BathroomDetail = BathroomSummary & {
   reviewsNextCursor: string | null;
   createdAt: string;
   createdBy: PublicAuthor | null;
-  siblings: { id: string; ref: string; label: string | null; accessMethod: AccessMethod }[];
+  siblings: { id: string; ref: string; label: string | null; floor: string | null; zone: string | null; accessMethod: AccessMethod }[];
+  /** Link to the venue page that lists every bathroom there by floor. */
+  venueRef: string;
   recentObservations: { soapNo: number; paperNo: number; closedReports: number; since: string };
   viewer: {
     signedIn: boolean;
@@ -147,6 +154,22 @@ export type BathroomDetail = BathroomSummary & {
     myCheckin: { state: CheckinState; wait: Wait | null; at: string } | null;
     isModerator: boolean;
   };
+};
+
+/** A venue with every bathroom there, for the venue page. */
+export type VenueDetail = {
+  id: string;
+  ref: string;
+  name: string;
+  category: VenueCategory;
+  addressLine: string | null;
+  locality: string | null;
+  lat: number;
+  lng: number;
+  timezone: string;
+  hours: WeeklyHours | null;
+  isSample: boolean;
+  bathrooms: BathroomSummary[];
 };
 
 export type SessionUser = {
