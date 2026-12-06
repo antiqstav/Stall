@@ -292,4 +292,23 @@ ALTER TABLE bathrooms ADD COLUMN entrance TEXT CHECK (entrance IS NULL OR length
 ALTER TABLE bathrooms ADD COLUMN steps_json TEXT CHECK (steps_json IS NULL OR length(steps_json) <= 2000);
 `,
   },
+  {
+    // Usual times: anonymous totals per bathroom and hour of the week (in the
+    // venue's time), added to when a check-in is deleted. No user, no date.
+    id: "0006_checkin_patterns",
+    sql: `
+CREATE TABLE checkin_patterns (
+  bathroom_id TEXT NOT NULL REFERENCES bathrooms(id),
+  dow INTEGER NOT NULL CHECK (dow BETWEEN 1 AND 7),
+  hour INTEGER NOT NULL CHECK (hour BETWEEN 0 AND 23),
+  reports INTEGER NOT NULL DEFAULT 0,
+  problems INTEGER NOT NULL DEFAULT 0,
+  wait_none INTEGER NOT NULL DEFAULT 0,
+  wait_short INTEGER NOT NULL DEFAULT 0,
+  wait_long INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (bathroom_id, dow, hour)
+);
+ALTER TABLE checkin_patterns ENABLE ROW LEVEL SECURITY;
+`,
+  },
 ];

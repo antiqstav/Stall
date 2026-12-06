@@ -31,6 +31,7 @@ export default function Page() {
         <li>We email you only to verify your address and, if you ask, to reset your password. Verifying is optional; it adds a checkmark next to your name. Others see the checkmark, never your email.</li>
         <li>Your display name appears on reviews and listings you added. Your full contribution history is visible only to you.</li>
         <li>Live-status check-ins (“Was it usable?”) are stored with your account so each person counts once, shown to others only as a count, and deleted after 24 hours.</li>
+        <li>When a check-in is deleted, only its hour of the week (in the place&apos;s local time) and its answer, such as “working, short line”, are added to that bathroom&apos;s running totals, which show the usual line at each hour. The totals have no account, name or date, and an hour shows nothing until several people have reported it.</li>
       </ul>
       <h2 id="deletion">Deleting your account</h2>
       <p>Deleting your account (from your profile) happens immediately, in one step:</p>

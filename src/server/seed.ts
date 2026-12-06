@@ -27,6 +27,8 @@ type SeedBathroom = {
   amenities?: Partial<Record<Amenity, "yes" | "no">>;
   bathroomHours?: WeeklyHours;
   confirmedDaysAgo: number;
+  /** Sample usual-times totals, so the demo has a pattern to show. */
+  usual?: keyof typeof USUAL_PROFILES;
   reviews?: { user: number; overall: number; clean?: number; body?: string; daysAgo: number; soap?: "yes" | "no"; paper?: "yes" | "no" }[];
 };
 type SeedVenue = {
@@ -38,6 +40,40 @@ type SeedVenue = {
   hours: WeeklyHours | null;
   bathrooms: SeedBathroom[];
 };
+
+/**
+ * Typical line by hour (0 none … 2 long) for sample bathrooms, weekdays then
+ * weekends. Hours not listed get no reports.
+ */
+const USUAL_PROFILES = {
+  lunch: {
+    weekday: { 9: 0, 10: 0, 11: 0.6, 12: 1.8, 13: 1.7, 14: 0.8, 15: 0.2, 16: 0.2, 17: 0.6, 18: 0.9, 19: 0.3 },
+    weekend: { 11: 0.4, 12: 1.2, 13: 1.6, 14: 1.3, 15: 0.9, 16: 0.5, 17: 0.2 },
+  },
+  commute: {
+    weekday: { 6: 0.3, 7: 1.3, 8: 1.8, 9: 0.9, 10: 0.2, 11: 0.1, 12: 0.5, 13: 0.3, 14: 0.1, 15: 0.4, 16: 1.2, 17: 1.9, 18: 1.1, 19: 0.3, 20: 0.1 },
+    weekend: { 9: 0.1, 10: 0.2, 11: 0.4, 12: 0.6, 13: 0.5, 14: 0.4, 15: 0.3, 16: 0.2, 17: 0.1 },
+  },
+  market: {
+    weekday: { 8: 0, 9: 0, 10: 0.1, 11: 0.3, 12: 1.1, 13: 0.9, 14: 0.3, 15: 0.2, 16: 0.2, 17: 0.4 },
+    weekend: { 8: 0.2, 9: 0.8, 10: 1.5, 11: 1.9, 12: 1.8, 13: 1.4, 14: 0.9, 15: 0.5, 16: 0.2 },
+  },
+} satisfies Record<string, Record<"weekday" | "weekend", Record<number, number>>>;
+
+/** Spread a profile into stored totals: about 5 line reports per busy hour, split by how long the line usually is. */
+function usualRows(profile: (typeof USUAL_PROFILES)[keyof typeof USUAL_PROFILES]) {
+  const rows: { dow: number; hour: number; none: number; short: number; long: number }[] = [];
+  for (let dow = 1; dow <= 7; dow++) {
+    const hours: Record<number, number> = dow >= 6 ? profile.weekend : profile.weekday;
+    for (const [h, score] of Object.entries(hours)) {
+      const n = dow >= 6 ? 3 : 2;
+      const long = Math.round(Math.max(0, score - 1) * n);
+      const short = Math.round(Math.min(1, score) * n) - long;
+      rows.push({ dow, hour: Number(h), none: n - short - long, short: Math.max(0, short), long });
+    }
+  }
+  return rows;
+}
 
 const week = (mf: [string, string] | null, sat: [string, string] | null, sun: [string, string] | null): WeeklyHours => ({
   mon: mf ? [mf] : [],
@@ -126,6 +162,7 @@ const VENUES: SeedVenue[] = [
     bathrooms: [
       {
         label: "East entrance, past the flower stalls",
+        usual: "market",
         access: "public",
         purchase: "no",
         fee: { status: "free" },
@@ -168,6 +205,7 @@ const VENUES: SeedVenue[] = [
     bathrooms: [
       {
         label: "Main concourse, platform 1 side",
+        usual: "commute",
         indoor: { floor: "Main concourse", zone: "Platform 1 side" },
         instructions: "Coin and card turnstile next to the ticket machines.",
         access: "public",
@@ -298,6 +336,7 @@ const VENUES: SeedVenue[] = [
     bathrooms: [
       {
         label: "Lower level, behind the noodle counter",
+        usual: "lunch",
         indoor: {
           floor: "Lower level",
           zone: "Food court",
@@ -462,6 +501,21 @@ export async function seedSampleData() {
           daysAgo(b.confirmedDaysAgo + 30),
           daysAgo(b.confirmedDaysAgo),
         );
+        if (b.usual) {
+          for (const r of usualRows(USUAL_PROFILES[b.usual])) {
+            await ins(
+              `INSERT INTO checkin_patterns (bathroom_id, dow, hour, reports, problems, wait_none, wait_short, wait_long)
+               VALUES (?, ?, ?, ?, 0, ?, ?, ?)`,
+              id,
+              r.dow,
+              r.hour,
+              r.none + r.short + r.long,
+              r.none,
+              r.short,
+              r.long,
+            );
+          }
+        }
         for (const [amenity, value] of Object.entries(b.amenities ?? {})) {
           await ins(
             "INSERT INTO amenity_observations (id, bathroom_id, amenity, value, user_id, observed_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -537,6 +591,7 @@ export async function resetDemoData() {
   await tx(async () => {
     for (const table of [
       "status_checkins",
+      "checkin_patterns",
       "moderation_actions",
       "reports",
       "edit_suggestions",

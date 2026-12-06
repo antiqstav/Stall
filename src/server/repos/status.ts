@@ -11,6 +11,7 @@ import {
   type Wait,
 } from "@/domain/liveStatus";
 import type { BathroomDetail, SessionUser } from "@/domain/types";
+import { countsFor, hourOfWeek, usualTimes, type HourCounts, type UsualTimes } from "@/domain/usualTimes";
 import { all, newId, now, one, run, tx } from "../db";
 import { badRequest } from "../errors";
 import { requireRow } from "./bathrooms";
@@ -92,12 +93,93 @@ export async function checkIn(user: SessionUser, bathroomId: string, input: { st
         ts,
       );
     }
-    // Keep only a day of check-ins: old ones say nothing about now and only reveal where people were.
-    await run("DELETE FROM status_checkins WHERE updated_at < ?", minutesBefore(t, CHECKIN_RETENTION_HOURS * 60));
+    await expireCheckins(t);
   });
 
   return {
     live: (await liveStatusFor([bathroomId])).get(bathroomId) ?? null,
     myCheckin: { state: input.state, wait, at: ts },
   };
+}
+
+const PATTERN_COLS = ["reports", "problems", "wait_none", "wait_short", "wait_long"] as const;
+const ADD_COUNTS = PATTERN_COLS.map((c) => `${c} = checkin_patterns.${c} + excluded.${c}`).join(", ");
+
+/** Add totals to a bathroom's hour of the week. */
+async function addToPattern(bathroomId: string, c: HourCounts) {
+  await run(
+    `INSERT INTO checkin_patterns (bathroom_id, dow, hour, ${PATTERN_COLS.join(", ")}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (bathroom_id, dow, hour) DO UPDATE SET ${ADD_COUNTS}`,
+    bathroomId,
+    c.dow,
+    c.hour,
+    c.reports,
+    c.problems,
+    c.waitNone,
+    c.waitShort,
+    c.waitLong,
+  );
+}
+
+/**
+ * Keep only a day of check-ins: old ones say nothing about now and only
+ * reveal where people were. Before deleting, fold each into its bathroom's
+ * usual-times totals as just an hour of the week and an answer.
+ */
+export async function expireCheckins(t: Date = now()) {
+  const cutoff = minutesBefore(t, CHECKIN_RETENTION_HOURS * 60);
+  const old = await all<{ bathroom_id: string; state: CheckinState; wait: Wait | null; updated_at: string; timezone: string }>(
+    `SELECT s.bathroom_id, s.state, s.wait, s.updated_at, v.timezone
+       FROM status_checkins s JOIN bathrooms b ON b.id = s.bathroom_id JOIN venues v ON v.id = b.venue_id
+      WHERE s.updated_at < ?`,
+    cutoff,
+  );
+  const totals = new Map<string, { bathroomId: string } & HourCounts>();
+  for (const r of old) {
+    const { dow, hour } = hourOfWeek(r.updated_at, r.timezone);
+    const key = `${r.bathroom_id}|${dow}|${hour}`;
+    const add = countsFor(r.state, r.wait);
+    const cur = totals.get(key) ?? { bathroomId: r.bathroom_id, dow, hour, reports: 0, problems: 0, waitNone: 0, waitShort: 0, waitLong: 0 };
+    cur.reports += add.reports;
+    cur.problems += add.problems;
+    cur.waitNone += add.waitNone;
+    cur.waitShort += add.waitShort;
+    cur.waitLong += add.waitLong;
+    totals.set(key, cur);
+  }
+  for (const c of totals.values()) await addToPattern(c.bathroomId, c);
+  await run("DELETE FROM status_checkins WHERE updated_at < ?", cutoff);
+}
+
+/** A duplicate's usual-times totals move to the listing it was merged into. */
+export async function mergePatterns(sourceId: string, targetId: string) {
+  await run(
+    `INSERT INTO checkin_patterns (bathroom_id, dow, hour, ${PATTERN_COLS.join(", ")})
+     SELECT ?, dow, hour, ${PATTERN_COLS.join(", ")} FROM checkin_patterns WHERE bathroom_id = ?
+     ON CONFLICT (bathroom_id, dow, hour) DO UPDATE SET ${ADD_COUNTS}`,
+    targetId,
+    sourceId,
+  );
+  await run("DELETE FROM checkin_patterns WHERE bathroom_id = ?", sourceId);
+}
+
+/** Usual line lengths by hour, once there are enough reports. */
+export async function usualTimesFor(bathroomId: string, timezone: string): Promise<UsualTimes | null> {
+  const rows = await all<{ dow: number; hour: number; reports: number; problems: number; wait_none: number; wait_short: number; wait_long: number }>(
+    `SELECT dow, hour, ${PATTERN_COLS.join(", ")} FROM checkin_patterns WHERE bathroom_id = ?`,
+    bathroomId,
+  );
+  return usualTimes(
+    rows.map((r) => ({
+      dow: Number(r.dow),
+      hour: Number(r.hour),
+      reports: Number(r.reports),
+      problems: Number(r.problems),
+      waitNone: Number(r.wait_none),
+      waitShort: Number(r.wait_short),
+      waitLong: Number(r.wait_long),
+    })),
+    timezone,
+    now(),
+  );
 }

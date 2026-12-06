@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Activity } from "lucide-react";
 import { CHECKIN_LABELS, CHECKIN_STATES, minutesAgo, WAIT_LABELS, WAITS, type CheckinState, type Wait } from "@/domain/liveStatus";
 import type { BathroomDetail } from "@/domain/types";
+import { USUAL_LABELS, usualNow } from "@/domain/usualTimes";
 import { api, ApiError } from "@/lib/api";
 import { Badge } from "@/ui/Badge";
 import { useToast } from "@/ui/Toast";
@@ -34,6 +35,7 @@ export function LiveStatusCard({ b, setData }: { b: BathroomDetail; setData: (d:
   const [returned, setReturned] = useState(false);
   const label = liveLabel(b.live);
   const mine = b.viewer.myCheckin;
+  const usual = usualNow(b.usualTimes);
   // Right after "Working", offer the line length (it updates the same check-in).
   const [askWait, setAskWait] = useState(false);
 
@@ -93,6 +95,14 @@ export function LiveStatusCard({ b, setData }: { b: BathroomDetail; setData: (d:
       </div>
       <p className="mt-1 text-[14px] text-ink-2" aria-live="polite">
         {label ? label.detail : "No one has checked in over the last few hours."}
+        {!label && usual && (
+          <>
+            {" "}
+            <span className="font-semibold text-ink">
+              {usual.oftenUnusable ? "It's often reported not usable at this hour." : `${USUAL_LABELS[usual.level!]} at this hour.`}
+            </span>
+          </>
+        )}
       </p>
 
       {!closed && (

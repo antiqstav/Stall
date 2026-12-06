@@ -6,6 +6,7 @@ import { all, newId, nowIso, one, run, tx } from "../db";
 import { badRequest, forbidden, notFound } from "../errors";
 import { applyPendingSuggestion } from "./contribute";
 import { AUTHOR_COLS, toAuthor, type AuthorRow } from "./rows";
+import { mergePatterns } from "./status";
 
 export function requireModerator(user: SessionUser) {
   // Role comes from the database via the session lookup, never from client input.
@@ -295,6 +296,7 @@ async function mergeBathrooms(mod: SessionUser, sourceId: string, targetId: stri
     sourceId,
   );
   await run("DELETE FROM saved_bathrooms WHERE bathroom_id = ?", sourceId);
+  await mergePatterns(sourceId, targetId);
   await run("UPDATE bathrooms SET listing_status = 'merged', merged_into_id = ?, status_note = ?, updated_at = ? WHERE id = ?", targetId, reason, nowIso(), sourceId);
   await closeReportsFor(mod, "bathroom", sourceId, "resolved", reason);
   await audit(mod, "bathroom", sourceId, "merge", reason, { into: targetId, reviewsMoved: moved });

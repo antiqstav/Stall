@@ -22,7 +22,7 @@ import { getConfig } from "../config";
 import { all, now, one } from "../db";
 import { notFound } from "../errors";
 import { AUTHOR_COLS, BATHROOM_SELECT, inList, parseHours, toAuthor, type AuthorRow, type BathroomRow } from "./rows";
-import { liveStatusFor, myCheckin } from "./status";
+import { liveStatusFor, myCheckin, usualTimesFor } from "./status";
 
 type CodeVersionRow = {
   id: string;
@@ -441,6 +441,7 @@ export async function getDetail(id: string, viewer: SessionUser | null): Promise
       .map((s) => ({ id: s.id, ref: bathroomRef(s.id, row.v_name, s.label), label: s.label, floor: s.floor, zone: s.zone, accessMethod: s.access_method }))
       .sort((a, b) => compareFloors(a.floor, b.floor)),
     venueRef: venueRef(row.venue_id, row.v_name),
+    usualTimes: await usualTimesFor(id, row.v_timezone),
     recentObservations: { soapNo: obs?.soap_no ?? 0, paperNo: obs?.paper_no ?? 0, closedReports: obs?.closed ?? 0, since },
     viewer: { signedIn: !!viewer, saved, myReview, myVerification, myCheckin: mine, isModerator },
   };

@@ -91,6 +91,14 @@ Rules:
 - **Privacy:** check-ins show where someone was and when, so they are deleted after **24 hours** and when the account is deleted. Other people see counts ("2 people"), never who.
 - **The Directions nudge:** when you tap Directions and come back to the page 2 minutes to 3 hours later, it asks "Was it usable?". The time you left is kept in your browser's session storage only.
 
+## Usual lines
+
+- When a check-in is deleted after a day (the next check-in anywhere sweeps old ones), it is folded into its bathroom's totals for that **hour of the week in the venue's timezone**: reports, "not usable" reports, and no/short/long line counts. The totals have no user, no date and no exact time.
+- Weekdays and weekends are pooled separately. Nothing shows until a bathroom has at least 8 line reports in total [`MIN_WAIT_REPORTS`], and an hour gets a bar only with at least 3 [`MIN_HOUR_REPORTS`], so a single visit is never visible.
+- An hour's line is the average of its reports (none 0, short 1, long 2): under 0.5 is "no line", under 1.25 "short", otherwise "long". An hour where at least half the reports said not usable is flagged "often reported not usable".
+- Live status shows the usual line for the current hour only when nobody has checked in recently; a live report always wins.
+- When duplicates are merged, the totals move to the kept listing. Deleting an account deletes its pending check-ins before they are folded in.
+
 ## Reports and moderation
 
 - Report reasons — listing: temporarily closed, permanently closed, wrong location, duplicate, not a bathroom, other. Review: harassment, personal information, spam, off-topic, misleading, other. Code: restricted code, personal information, other.

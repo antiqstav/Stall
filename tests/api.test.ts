@@ -488,6 +488,53 @@ describe("live status", () => {
     expect(after.results.map((r: { id: string }) => r.id)).toEqual([far.data.bathroom.id, near.data.bathroom.id]);
   });
 
+  it("folds day-old check-ins into anonymous usual-times totals", async () => {
+    const owner = await makeUser("Owner");
+    const { data } = await create(owner.cookie);
+    const ref = data.bathroom.ref;
+    // Wednesday 12:15 in New York, then each following day at the same time.
+    const t0 = new Date("2026-12-02T17:15:00Z");
+    const people = await Promise.all([0, 1, 2].map((i) => makeUser(`P${i}`)));
+    for (let day = 0; day < 3; day++) {
+      setClockForTests(() => new Date(t0.getTime() + day * 86_400_000));
+      for (const p of people) await checkIn(p.cookie, ref, { state: "working", wait: day === 2 ? "short" : "long" });
+    }
+    // Two days on, the next check-in sweeps the old ones into totals.
+    setClockForTests(() => new Date(t0.getTime() + 4 * 86_400_000));
+    await checkIn(owner.cookie, ref, { state: "working" });
+    const patterns = await all<{ dow: number; hour: number; reports: number; wait_long: number }>(
+      "SELECT dow, hour, reports, wait_long FROM checkin_patterns ORDER BY dow",
+    );
+    expect(patterns.map((p) => [Number(p.dow), Number(p.hour), Number(p.reports), Number(p.wait_long)])).toEqual([
+      [3, 12, 3, 3],
+      [4, 12, 3, 3],
+      [5, 12, 3, 0],
+    ]);
+    // No people, no dates.
+    expect(Object.keys(patterns[0])).not.toContain("user_id");
+    expect((await all("SELECT id FROM status_checkins")).length).toBe(1);
+
+    // 9 line reports is enough for a pattern; Sunday noon has none.
+    const detail: BathroomDetail = await body(await Bathroom.GET(req(`/api/bathrooms/${ref}`), ctx(ref)));
+    expect(detail.usualTimes?.waitReports).toBe(9);
+    expect(detail.usualTimes?.groups.weekday[12]).toMatchObject({ level: "long" });
+    expect(detail.usualTimes?.now).toEqual({ group: "weekend", hour: 12 });
+    setClockForTests(null);
+  });
+
+  it("moves usual-times totals when a duplicate is merged", async () => {
+    const owner = await makeUser("Owner");
+    const a = await create(owner.cookie);
+    const b = await create(owner.cookie, { venue: { name: "Other Place", category: "cafe", lat: 40.713, lng: -74.006, timezone: "America/New_York" } });
+    const { run } = await import("@/server/db");
+    await run("INSERT INTO checkin_patterns (bathroom_id, dow, hour, reports, wait_long) VALUES (?, 1, 9, 4, 4)", a.data.bathroom.id);
+    await run("INSERT INTO checkin_patterns (bathroom_id, dow, hour, reports, wait_long) VALUES (?, 1, 9, 2, 1)", b.data.bathroom.id);
+    const { mergePatterns } = await import("@/server/repos/status");
+    await mergePatterns(a.data.bathroom.id, b.data.bathroom.id);
+    const rows = await all<{ bathroom_id: string; reports: number; wait_long: number }>("SELECT bathroom_id, reports, wait_long FROM checkin_patterns");
+    expect(rows.map((r) => [r.bathroom_id, Number(r.reports), Number(r.wait_long)])).toEqual([[b.data.bathroom.id, 6, 5]]);
+  });
+
   it("deletes a person's check-ins with their account", async () => {
     const u = await makeUser();
     const { data } = await create(u.cookie);

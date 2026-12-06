@@ -15,6 +15,7 @@ import type { CodeStatus } from "./codePolicy";
 import type { IndoorDirections } from "./indoor";
 import type { CheckinState, LiveStatus, Wait } from "./liveStatus";
 import type { WeeklyHours } from "./hours";
+import type { UsualTimes } from "./usualTimes";
 
 export type AmenityState = {
   value: TriState;
@@ -132,6 +133,8 @@ export type BathroomDetail = BathroomSummary & {
   bathroomHours: WeeklyHours | null;
   findingInstructions: string | null;
   indoor: IndoorDirections;
+  /** Usual line length by hour, from past check-ins. Null until there are enough. */
+  usualTimes: UsualTimes | null;
   fee: { status: FeeStatus; amountMinor: number | null; currency: string | null; note: string | null };
   statusNote: string | null;
   mergedIntoRef: string | null;

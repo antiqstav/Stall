@@ -40,6 +40,7 @@ import { hasIndoor, indoorLine } from "@/domain/indoor";
 import { isOutOfService } from "@/domain/liveStatus";
 import { accessLabel, appleMapsUrl, codeLabel, directionsUrl, displayName, liveLabel, openLabel, osmUrl } from "./labels";
 import { LiveStatusCard, wentKey } from "./LiveStatusCard";
+import { UsualTimesCard } from "./UsualTimesCard";
 import { ReportDialog } from "./ReportDialog";
 import { ReviewsSection } from "./ReviewsSection";
 import { useBathroom } from "./useBathroom";
@@ -301,6 +302,7 @@ function Detail({
 
       <div className="mt-5 space-y-5">
         <LiveStatusCard b={b} setData={setData} />
+        {b.usualTimes && <UsualTimesCard u={b.usualTimes} />}
         <CodeCard b={b} onChanged={reload} />
 
         {/* 3. Finding it */}
